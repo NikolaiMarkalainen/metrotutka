@@ -60,6 +60,13 @@ abstract final class S {
   // Own location (nearest station)
   static const showLocation = 'Näytä lähin asemani';
   static const hideLocation = 'Piilota sijaintini';
+  static String nextTrainsAt(String station) => 'Seuraavat junat · $station';
+  static const atStationNow = 'asemalla';
+  static const noTrainComing = 'Ei tulossa';
+  static String arrivalsAt(String station) => 'Saapuvat junat · $station';
+  static const arrivalsHint = 'Arvio junien sijainnista ja aikataulun ajoajoista.';
+  static const noArrivals = 'Asemalle ei ole juuri nyt tulossa junia.';
+  static String clock(DateTime t) => 'klo ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
   static const locationDenied = 'Sijaintilupaa ei annettu. Voit sallia sen puhelimen asetuksista.';
   static const locationServiceOff = 'Sijaintipalvelu on pois päältä.';
   static const locationFailed = 'Sijaintia ei saatu.';

@@ -97,7 +97,9 @@ class _HomePageState extends State<HomePage> {
   /// Shift search, shared by both tabs so a search carries over when switching.
   final search = TextEditingController();
 
-  /// Bumped to ask the line view to scroll to the nearest station.
+  /// Destination chosen from each lane header (null = all trains in that direction).
+  /// Kept here so the next-arrival strip follows the same choice.
+  String? westTo, eastTo;
 
   @override
   void initState() {
@@ -152,6 +154,22 @@ class _HomePageState extends State<HomePage> {
                   children: [
                     ShiftSearchField(controller: search, onChanged: () => setState(() {})),
                     if (data.alerts.isNotEmpty) AlertBanner(alerts: data.alerts),
+                    if (location.status == LocationStatus.on && location.nearest != null)
+                      NextTrainsBar(
+                        snapshot: data,
+                        station: location.nearest!.station,
+                        westTo: westTo,
+                        eastTo: eastTo,
+                        onTap: () => showArrivals(
+                          context,
+                          station: location.nearest!.station,
+                          westTo: westTo,
+                          eastTo: eastTo,
+                          api: api,
+                          stream: stream,
+                          initial: data,
+                        ),
+                      ),
                     if (location.enabled && LocationProblem.textFor(location.status) != null)
                       LocationProblem(status: location.status),
                     Expanded(
@@ -162,6 +180,9 @@ class _HomePageState extends State<HomePage> {
                               stream: stream,
                               query: search.text.trim(),
                               nearest: location.nearest?.station,
+                              westTo: westTo,
+                              eastTo: eastTo,
+                              onDestination: (west, to) => setState(() => west ? westTo = to : eastTo = to),
                             )
                           : TrainList(snapshot: data, api: api, stream: stream, query: search.text.trim()),
                     ),
@@ -275,6 +296,197 @@ class LocationProblem extends StatelessWidget {
   }
 }
 
+/// The next train each way to reach the user's nearest station, at the top of
+/// the screen. Follows the lane destination choice. Tap it for all arrivals.
+class NextTrainsBar extends StatelessWidget {
+  const NextTrainsBar({
+    super.key,
+    required this.snapshot,
+    required this.station,
+    this.westTo,
+    this.eastTo,
+    required this.onTap,
+  });
+  final Snapshot snapshot;
+  final String station;
+  final String? westTo, eastTo;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final now = DateTime.now();
+
+    Widget side(bool west) {
+      final next = nextArrival(snapshot.trains, station, west: west, destination: west ? westTo : eastTo, now: now);
+      return Expanded(
+        child: LaneCell(
+          west: west,
+          child: Row(
+            children: [
+              DirectionIcon(west: west, size: 20),
+              const SizedBox(width: 6),
+              Expanded(
+                child: next == null
+                    ? Text(S.noTrainComing, style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant))
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            next.seconds == 0 ? S.atStationNow : S.eta(next.seconds),
+                            style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          Row(
+                            children: [
+                              ShiftBadge(train: next.train, fontSize: 11),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  '${next.train.route} ${next.train.headsign}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: text.bodySmall,
+                                ),
+                              ),
+                              if (next.train.lateMinutes case final m?)
+                                Text(
+                                  ' ${S.lateShort(m)}',
+                                  style: text.bodySmall?.copyWith(
+                                    color: lateColor(context),
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 4),
+            child: Row(
+              children: [
+                Icon(Icons.person_pin_circle, size: 16, color: scheme.primary),
+                const SizedBox(width: 4),
+                Text(S.nextTrainsAt(station), style: text.labelMedium),
+              ],
+            ),
+          ),
+          Material(
+            borderRadius: BorderRadius.circular(8),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: Row(
+                children: [
+                  side(true),
+                  side(false),
+                  Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// All trains on their way to [station], soonest first, updating live.
+void showArrivals(
+  BuildContext context, {
+  required String station,
+  String? westTo,
+  String? eastTo,
+  required Api api,
+  required Stream<Snapshot> stream,
+  required Snapshot initial,
+}) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.6,
+      maxChildSize: 0.95,
+      builder: (context, controller) => StreamBuilder<Snapshot>(
+        stream: stream,
+        initialData: initial,
+        builder: (context, snap) {
+          final now = DateTime.now();
+          final list = arrivalsAt(snap.data!.trains, station, now: now, westTo: westTo, eastTo: eastTo);
+          final text = Theme.of(context).textTheme;
+          return ListView(
+            controller: controller,
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                child: Text(S.arrivalsAt(station), style: text.titleLarge),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(S.arrivalsHint, style: text.bodySmall),
+              ),
+              if (list.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(S.noArrivals)),
+              for (final a in list)
+                ListTile(
+                  leading: SizedBox(
+                    width: 48,
+                    child: Center(child: ShiftBadge(train: a.train)),
+                  ),
+                  title: Row(
+                    children: [
+                      DirectionIcon(west: a.train.westbound),
+                      const SizedBox(width: 6),
+                      Flexible(child: Text('${a.train.route} ${S.heading(a.train.headsign)}')),
+                    ],
+                  ),
+                  subtitle: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: a.train.model),
+                        if (a.train.lateMinutes case final m?)
+                          TextSpan(
+                            text: ' · ${S.late(m)}',
+                            style: TextStyle(color: lateColor(context), fontWeight: FontWeight.w700),
+                          ),
+                      ],
+                    ),
+                  ),
+                  trailing: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        a.seconds == 0 ? S.atStationNow : S.eta(a.seconds),
+                        style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      Text(S.clock(now.add(Duration(seconds: a.seconds))), style: text.bodySmall),
+                    ],
+                  ),
+                  onTap: () => openDetail(context, a.train, api, stream),
+                ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}
+
 /// Delay colour: readable red in both themes.
 Color lateColor(BuildContext context) => Theme.of(context).colorScheme.error;
 
@@ -380,6 +592,9 @@ class LineView extends StatefulWidget {
     required this.stream,
     this.query = '',
     this.nearest,
+    this.westTo,
+    this.eastTo,
+    this.onDestination,
   });
   final Snapshot snapshot;
   final Api api;
@@ -390,6 +605,10 @@ class LineView extends StatefulWidget {
 
   /// The station nearest to the user, marked on the line. Null when location is off.
   final String? nearest;
+
+  /// Destination chosen from each lane header (null = all), and how to change it.
+  final String? westTo, eastTo;
+  final void Function(bool west, String? to)? onDestination;
 
   @override
   State<LineView> createState() => _LineViewState();
@@ -405,9 +624,6 @@ class _LineViewState extends State<LineView> {
 
   /// Scroll to the nearest station when it first becomes known.
   String? shownNearest;
-
-  /// Destination chosen from each lane header (null = all trains in that direction).
-  String? westTo, eastTo;
 
   void _scrollTo(GlobalKey key) => WidgetsBinding.instance.addPostFrameCallback((_) {
     final ctx = key.currentContext;
@@ -428,6 +644,7 @@ class _LineViewState extends State<LineView> {
     }
     final westOptions = destinationsFor(widget.snapshot.trains, west: true);
     final eastOptions = destinationsFor(widget.snapshot.trains, west: false);
+    final westTo = widget.westTo, eastTo = widget.eastTo;
     final matches = searchShift(widget.snapshot.trains, query).where((t) {
       final to = t.westbound ? westTo : eastTo;
       return to == null || t.headsign == to;
@@ -485,7 +702,7 @@ class _LineViewState extends State<LineView> {
           eastTo: eastTo,
           westOptions: westOptions,
           eastOptions: eastOptions,
-          onChanged: (west, to) => setState(() => west ? westTo = to : eastTo = to),
+          onChanged: widget.onDestination,
         ),
         // A plain scroll view builds every row, so the matched chip can be scrolled to.
         Expanded(
@@ -735,7 +952,16 @@ class LaneHeader extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(west ? S.westbound : S.eastbound, style: text.labelLarge),
+                      Row(
+                        children: [
+                          Text(west ? S.westbound : S.eastbound, style: text.labelLarge),
+                          Icon(
+                            Icons.arrow_drop_down,
+                            size: 20,
+                            color: to == null ? scheme.onSurfaceVariant : scheme.primary,
+                          ),
+                        ],
+                      ),
                       to == null
                           ? Text(west ? S.westboundEnds : S.eastboundEnds, style: text.bodySmall)
                           : Text(
@@ -745,7 +971,6 @@ class LaneHeader extends StatelessWidget {
                     ],
                   ),
                 ),
-                Icon(Icons.arrow_drop_down, color: to == null ? scheme.onSurfaceVariant : scheme.primary),
               ],
             ),
           ),

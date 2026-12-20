@@ -1,4 +1,5 @@
 import 'position.dart';
+import 'stations.g.dart';
 
 class Train {
   Train({
@@ -66,6 +67,33 @@ class Train {
     return (base - elapsed).clamp(0, double.infinity).round();
   }
 
+  /// Estimated whole seconds until this train reaches [station] at [now]: 0 when it
+  /// is there now, null when the station is not ahead of it on this trip (behind
+  /// it, on another branch, or past where it turns back).
+  /// Live time to its next station, then the timetable run time of each later
+  /// segment (GTFS times run station to station, so stops are included).
+  int? secondsTo(String station, DateTime now) {
+    final p = position;
+    if (p == null) return null;
+    if (p.atStation == station) return 0;
+    final order = routeStations(route);
+    final stations = westbound ? order.reversed.toList() : order;
+    final next = stations.indexOf(p.nextStation);
+    final target = stations.indexOf(station);
+    if (next < 0 || target < next || p.to == null) return null;
+    final end = stations.indexOf(headsign);
+    if (end >= 0 && target > end) return null; // turns back before it
+    final first = secondsToNext(now);
+    if (first == null) return null;
+    var total = first;
+    for (var i = next; i < target; i++) {
+      final seg = segmentSeconds['${stations[i]}|${stations[i + 1]}'];
+      if (seg == null) return null;
+      total += seg;
+    }
+    return total;
+  }
+
   /// Heading west (towards Kivenlahti / Tapiola) is drawn as "up". HFP `dir` 2 is
   /// westbound (verified); the destination name is only a fallback, since short
   /// turns (for example to Matinkylä) have other names.
@@ -114,6 +142,44 @@ class ServiceAlert {
     description: j['description'] as String? ?? '',
     url: j['url'] as String?,
   );
+}
+
+/// Every train on its way to [station], soonest first, with estimated seconds
+/// to get there. [westTo] / [eastTo] limit each direction to one destination.
+List<({Train train, int seconds})> arrivalsAt(
+  List<Train> trains,
+  String station, {
+  required DateTime now,
+  String? westTo,
+  String? eastTo,
+}) {
+  final out = <({Train train, int seconds})>[];
+  for (final t in trains) {
+    final to = t.westbound ? westTo : eastTo;
+    if (to != null && t.headsign != to) continue;
+    final s = t.secondsTo(station, now);
+    if (s != null) out.add((train: t, seconds: s));
+  }
+  return out..sort((a, b) => a.seconds.compareTo(b.seconds));
+}
+
+/// The next train in one direction to reach [station]: the train and its
+/// estimated seconds to get there. [destination] limits it to trains going
+/// there (the lane filter). Null when no train is on its way.
+({Train train, int seconds})? nextArrival(
+  List<Train> trains,
+  String station, {
+  required bool west,
+  String? destination,
+  required DateTime now,
+}) {
+  ({Train train, int seconds})? best;
+  for (final t in trains) {
+    if (t.westbound != west || (destination != null && t.headsign != destination)) continue;
+    final s = t.secondsTo(station, now);
+    if (s != null && (best == null || s < best.seconds)) best = (train: t, seconds: s);
+  }
+  return best;
 }
 
 class Snapshot {

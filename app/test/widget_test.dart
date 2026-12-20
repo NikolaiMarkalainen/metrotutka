@@ -32,6 +32,33 @@ Train train({required String route, required String headsign, required (double, 
 }
 
 void main() {
+  test('arrival at a station: live first segment plus timetable run times, only if ahead', () {
+    final now = DateTime.utc(2026, 12, 20, 15, 8); // = last_seen, so no countdown yet
+    int seg(String a, String b) => segmentSeconds['$a|$b']!;
+    final east = train(route: 'M1', headsign: 'Vuosaari', at: stationCoords['Kalasatama']!);
+    expect(east.secondsTo('Herttoniemi', now), seg('Kalasatama', 'Kulosaari') + seg('Kulosaari', 'Herttoniemi'));
+    expect(east.secondsTo('Kalasatama', now), 0); // there now
+    expect(east.secondsTo('Sörnäinen', now), isNull); // behind it
+
+    final west = train(route: 'M2', headsign: 'Tapiola', at: stationCoords['Siilitie']!);
+    expect(west.secondsTo('Herttoniemi', now), seg('Siilitie', 'Herttoniemi'));
+
+    final m2 = train(route: 'M2', headsign: 'Mellunmäki', at: stationCoords['Herttoniemi']!);
+    expect(m2.secondsTo('Rastila', now), isNull, reason: 'M2 never goes to the Vuosaari branch');
+    final shortTurn = train(route: 'M1', headsign: 'Itäkeskus', at: stationCoords['Herttoniemi']!);
+    expect(shortTurn.secondsTo('Puotila', now), isNull, reason: 'turns back at Itäkeskus');
+
+    final next = nextArrival([east, m2, west], 'Itäkeskus', west: false, now: now)!;
+    expect(next.train, same(m2)); // closer than the one at Kalasatama
+    expect(nextArrival([east, m2], 'Itäkeskus', west: false, destination: 'Vuosaari', now: now)!.train, same(east));
+    expect(nextArrival([east], 'Herttoniemi', west: true, now: now), isNull);
+    final all = arrivalsAt([east, m2, west, shortTurn], 'Herttoniemi', now: now);
+    expect(all.first.seconds, 0); // m2 and the short turn are there now
+    expect(all.map((a) => a.seconds), orderedEquals([...all.map((a) => a.seconds)]..sort()));
+    expect(all.length, 4);
+    expect(arrivalsAt([east, m2], 'Herttoniemi', now: now, eastTo: 'Vuosaari').single.train, same(east));
+  });
+
   test('lane destinations: line ends first, then live short turns in that direction', () {
     Train t(String dir, String to) => Train.fromJson({
       'units': [101],
