@@ -1,0 +1,4 @@
+{
+  "BACKEND_URL": "https://metrotutka.example.fi",
+  "APP_KEY": "same value as APP_KEY on the server"
+}

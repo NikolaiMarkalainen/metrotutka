@@ -47,3 +47,6 @@ captures/
 
 # Backend runtime data (downloaded timetable)
 backend/var/
+
+# App build config with the backend URL and app key (copy config.example.json)
+app/config.local.json

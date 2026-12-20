@@ -4,6 +4,7 @@
 
 mod alerts;
 mod gtfs;
+mod guard;
 mod hfp;
 mod schedule;
 mod state;
@@ -60,16 +61,29 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(alerts::run(state.clone(), alerts_url));
     tokio::spawn(watch_shift_field(state.clone()));
 
+    let guard = guard::Guard::new(
+        env::var("APP_KEY").ok(),
+        env::var("TRUST_PROXY").is_ok_and(|v| v == "1" || v == "true"),
+        env::var("RATE_PER_MINUTE").ok().and_then(|v| v.parse().ok()).unwrap_or(120),
+        env::var("MAX_LIVE_PER_CLIENT").ok().and_then(|v| v.parse().ok()).unwrap_or(4),
+    );
+    if !guard.has_key() {
+        tracing::warn!("APP_KEY is not set: anyone can use this backend. Set it before exposing the server.");
+    }
+
+    // Everything but /health needs the app key and is rate limited.
     let app = Router::new()
-        .route("/health", get(|| async { "ok" }))
         .route("/trains", get(get_trains))
         .route("/live", get(live))
         .route("/timetable", get(get_timetable))
+        .layer(axum::Extension(guard.clone()))
+        .layer(axum::middleware::from_fn_with_state(guard, guard::check))
+        .route("/health", get(|| async { "ok" }))
         .with_state(state);
 
     tracing::info!("listening on http://{bind}");
     let listener = tokio::net::TcpListener::bind(bind).await?;
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
     Ok(())
 }
 
@@ -129,11 +143,20 @@ async fn get_timetable(State(state): State<AppState>) -> impl IntoResponse {
     Json(state.timetable_today().await)
 }
 
-async fn live(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| push_snapshots(socket, state))
+async fn live(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+    axum::Extension(guard): axum::Extension<guard::Guard>,
+    axum::Extension(guard::ClientIp(ip)): axum::Extension<guard::ClientIp>,
+) -> axum::response::Response {
+    // Each address may keep only a few live connections open at once.
+    let Some(slot) = guard.open_live(ip) else {
+        return axum::http::StatusCode::TOO_MANY_REQUESTS.into_response();
+    };
+    ws.on_upgrade(move |socket| push_snapshots(socket, state, slot))
 }
 
-async fn push_snapshots(mut socket: WebSocket, state: AppState) {
+async fn push_snapshots(mut socket: WebSocket, state: AppState, _slot: guard::LiveSlot) {
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     loop {
         tick.tick().await;

@@ -1,0 +1,6 @@
+# Caddy in front of the backend: HTTPS with an automatic certificate.
+# Replace the domain with yours; its DNS A record must point at the server.
+# The backend runs with TRUST_PROXY=1 so its rate limits see the real client address.
+metrotutka.example.fi {
+	reverse_proxy 127.0.0.1:8080
+}

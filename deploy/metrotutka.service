@@ -1,0 +1,27 @@
+# systemd service for the backend. Install:
+#   sudo cp deploy/metrotutka.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now metrotutka
+[Unit]
+Description=Metrotutka backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=metrotutka
+WorkingDirectory=/opt/metrotutka
+ExecStart=/opt/metrotutka/backend
+# Holds APP_KEY and the other settings (see backend/.env.example). Not in git.
+EnvironmentFile=/etc/metrotutka.env
+Environment=BIND_ADDR=127.0.0.1:8080
+Environment=TRUST_PROXY=1
+Environment=TIMETABLE_DIR=/opt/metrotutka/var
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/metrotutka/var
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

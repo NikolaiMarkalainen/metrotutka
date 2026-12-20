@@ -31,11 +31,44 @@ On a real phone, point the app at your computer's LAN address:
 cd app && flutter run --dart-define=BACKEND_URL=http://192.168.1.10:8080
 ```
 
+## App key and build config
+
+Everything but `/health` needs the app key in the `x-app-key` header, and is
+rate limited per client address (`RATE_PER_MINUTE`, default 120; at most
+`MAX_LIVE_PER_CLIENT` live connections, default 4). With no `APP_KEY` set the
+backend is open, which is only for local development.
+
+The key keeps scanners and casual reuse out. It is not a real secret: anyone
+with the APK can extract it. If it leaks, set a new key on the server and give
+out a new APK; old APKs stop working.
+
+The app gets the backend address and key at build time from
+`app/config.local.json`, which git ignores. Copy `app/config.example.json`:
+
+```bash
+openssl rand -hex 32   # a new key: put it in config.local.json and on the server
+```
+
+```bash
+cd app && flutter build apk --release --dart-define-from-file=config.local.json
+```
+
+The APK is in `app/build/app/outputs/flutter-apk/app-release.apk`.
+
+## Deploy (Linux server, e.g. EC2)
+
+1. Build: `cd backend && cargo build --release`, then copy `target/release/backend` to `/opt/metrotutka/backend` on the server, and create `/opt/metrotutka/var` owned by a `metrotutka` user.
+2. Put `APP_KEY=...` in `/etc/metrotutka.env` (mode 600, never in git).
+3. Install `deploy/metrotutka.service` and start it.
+4. Install Caddy, put `deploy/Caddyfile` (with your domain) in `/etc/caddy/Caddyfile`, and reload Caddy.
+5. Open only ports 80 and 443 to the internet. Allow SSH only from your own address, or use AWS Session Manager. Set a billing alert.
+6. Set `BACKEND_URL` in `config.local.json` to `https://your-domain` and build the APK.
+
 ## Backend API
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/health` | Liveness check |
+| GET | `/health` | Liveness check (no key needed) |
 | GET | `/trains` | Current snapshot |
 | WS | `/live` | Snapshot pushed every 2 s |
 | GET | `/timetable` | Today's metro timetable (all trips of the operating day) |

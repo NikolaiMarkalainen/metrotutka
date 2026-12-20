@@ -175,6 +175,15 @@ Endpoints for the MVP:
 - `GET /trains`: current snapshot.
 - `WS /live`: snapshot pushed every 2–3 seconds.
 
+### Access control (built 2026-12-20)
+
+The APK is handed out directly, not through an app store, so Play Integrity and
+App Attest cannot be used. Instead:
+
+- **App key:** the app sends `x-app-key`, built in at build time from the git-ignored `app/config.local.json`; the server checks it against `APP_KEY` (constant-time compare). `/health` is open. The key is not a real secret (it can be extracted from the APK); if it leaks, change it on the server and give out a new APK.
+- **Rate limits:** per client address, 120 requests a minute and 4 open live connections (env `RATE_PER_MINUTE`, `MAX_LIVE_PER_CLIENT`). Behind Caddy, `TRUST_PROXY=1` reads the client address from `X-Forwarded-For`.
+- **HTTPS:** Caddy in front (`deploy/Caddyfile`), backend bound to localhost (`deploy/metrotutka.service`).
+
 ### Snapshot format
 
 ```json
