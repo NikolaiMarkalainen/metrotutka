@@ -1,5 +1,6 @@
-//! The metro timetable, generated from HSL GTFS by tools/gen_schedule.py and
-//! built into the binary. Used to work out how late each train is.
+//! The metro timetable, built from HSL GTFS (see `gtfs.rs`). Used to work out
+//! how late each train is. A copy is built into the binary as a fallback; the
+//! backend refreshes it from HSL every night (see `timetable.rs`).
 //!
 //! A train's trip is identified from HFP as (route, direction, start, operating day).
 //! Its delay is measured when it stops at a station: the time it stopped minus the
@@ -10,21 +11,69 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::Europe::Helsinki;
-use serde::Deserialize;
+use anyhow::{bail, ensure};
+use serde::{Deserialize, Serialize};
 
-const DATA: &str = include_str!("../data/metro_schedule.json");
+/// Built-in copy, refreshed by hand with `backend build-schedule`.
+const BUILT_IN: &str = include_str!("../data/metro_schedule.json");
+
+/// Every station the app draws: a timetable missing one is rejected.
+const STATIONS: [&str; 30] = [
+    "Kivenlahti", "Espoonlahti", "Soukka", "Kaitaa", "Finnoo", "Matinkylä", "Niittykumpu", "Urheilupuisto",
+    "Tapiola", "Aalto-yliopisto", "Keilaniemi", "Koivusaari", "Lauttasaari", "Ruoholahti", "Kamppi",
+    "Rautatientori", "Helsingin yliopisto", "Hakaniemi", "Sörnäinen", "Kalasatama", "Kulosaari", "Herttoniemi",
+    "Siilitie", "Itäkeskus", "Puotila", "Rastila", "Vuosaari", "Myllypuro", "Kontula", "Mellunmäki",
+];
 
 /// A train within this distance of a station centre counts as at the station.
 /// Stopped trains were within 223 m of the station centre at worst on live data.
 pub const AT_STATION_M: f64 = 250.0;
 
-#[derive(Deserialize)]
-struct Raw {
-    valid: [String; 2],
-    stations: HashMap<String, [f64; 2]>,
-    patterns: Vec<Vec<(String, i64)>>,
-    services: HashMap<String, Vec<String>>,
-    trips: Vec<(String, u8, String, String, usize)>,
+/// The timetable as stored on disk (JSON).
+#[derive(Serialize, Deserialize)]
+pub struct ScheduleData {
+    #[serde(default)]
+    pub feed_version: String,
+    /// First and last operating day covered (YYYY-MM-DD).
+    pub valid: [String; 2],
+    /// Station name -> [lat, lon].
+    pub stations: std::collections::BTreeMap<String, [f64; 2]>,
+    /// Stop patterns: (station, seconds after trip start).
+    pub patterns: Vec<Vec<(String, i64)>>,
+    /// service_id -> operating days.
+    pub services: std::collections::BTreeMap<String, Vec<String>>,
+    /// (route_id, hfp dir, "HH:MM" start, service_id, pattern index)
+    pub trips: Vec<(String, u8, String, String, usize)>,
+}
+
+impl ScheduleData {
+    /// Reject a timetable that could not be right: missing stations, broken
+    /// references, no metro service on `today`, or not covering `today`.
+    pub fn check(&self, today: &str) -> anyhow::Result<()> {
+        ensure!(self.valid[0].as_str() <= today && today <= self.valid[1].as_str(),
+            "covers {} to {}, not {today}", self.valid[0], self.valid[1]);
+        for s in STATIONS {
+            ensure!(self.stations.contains_key(s), "station {s} missing");
+        }
+        for p in &self.patterns {
+            ensure!(p.len() >= 2, "pattern with fewer than 2 stops");
+            ensure!(p.iter().all(|(s, _)| self.stations.contains_key(s)), "pattern with unknown station");
+            ensure!(p.windows(2).all(|w| w[0].1 <= w[1].1), "pattern times go backwards");
+        }
+        ensure!(self.trips.iter().all(|t| t.4 < self.patterns.len()), "trip with unknown pattern");
+        for route in ["31M1", "31M2"] {
+            for dir in [1, 2] {
+                let today_trips = self.trips.iter().filter(|t| {
+                    t.0 == route && t.1 == dir && self.services.get(&t.3).is_some_and(|d| d.iter().any(|d| d == today))
+                });
+                let n = today_trips.count();
+                if n < 50 {
+                    bail!("only {n} {route} trips in direction {dir} on {today}");
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 pub struct Schedule {
@@ -52,12 +101,19 @@ impl Trip<'_> {
 }
 
 impl Schedule {
-    pub fn load() -> anyhow::Result<Self> {
-        Self::parse(DATA)
+    /// The built-in copy.
+    pub fn built_in() -> anyhow::Result<ScheduleData> {
+        Ok(serde_json::from_str(BUILT_IN)?)
     }
 
-    fn parse(json: &str) -> anyhow::Result<Self> {
-        let raw: Raw = serde_json::from_str(json)?;
+    #[cfg(test)]
+    pub fn load() -> anyhow::Result<Self> {
+        Ok(Self::from(Self::built_in()?))
+    }
+}
+
+impl From<ScheduleData> for Schedule {
+    fn from(raw: ScheduleData) -> Self {
         let mut trips: HashMap<_, Vec<_>> = HashMap::new();
         for (route, dir, start, service, pattern) in raw.trips {
             trips.entry((route, dir, start)).or_default().push((service, pattern));
@@ -67,13 +123,20 @@ impl Schedule {
             .into_iter()
             .flat_map(|(s, days)| days.into_iter().map(move |d| (s.clone(), d)))
             .collect();
-        Ok(Self {
+        Self {
             valid: (raw.valid[0].clone(), raw.valid[1].clone()),
             stations: raw.stations.into_iter().map(|(k, [a, b])| (k, (a, b))).collect(),
             patterns: raw.patterns,
             runs,
             trips,
-        })
+        }
+    }
+}
+
+impl Schedule {
+    /// Whether the timetable covers this operating day.
+    pub fn covers(&self, day: &str) -> bool {
+        self.valid.0.as_str() <= day && day <= self.valid.1.as_str()
     }
 
     /// The scheduled trip for an HFP train, if the timetable has exactly one.
@@ -128,6 +191,23 @@ mod tests {
         assert_eq!(trip.stops.first().unwrap().0, "Mellunmäki");
         assert_eq!(trip.stops.last().unwrap().0, "Tapiola");
         assert_eq!(trip.at(0).to_rfc3339(), "2026-12-20T14:27:00+00:00"); // 16:27 Helsinki (UTC+2)
+    }
+
+    #[test]
+    fn built_in_copy_passes_check() {
+        Schedule::built_in().unwrap().check("2026-12-20").unwrap();
+    }
+
+    #[test]
+    fn check_rejects_bad_timetables() {
+        let s = Schedule::built_in().unwrap();
+        assert!(s.check("2030-01-01").is_err(), "outside its dates");
+        let mut no_m2 = Schedule::built_in().unwrap();
+        no_m2.trips.retain(|t| t.0 != "31M2");
+        assert!(no_m2.check("2026-12-20").is_err(), "no M2 trips");
+        let mut no_station = Schedule::built_in().unwrap();
+        no_station.stations.remove("Kamppi");
+        assert!(no_station.check("2026-12-20").is_err(), "station missing");
     }
 
     #[test]

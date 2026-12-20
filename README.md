@@ -39,14 +39,18 @@ cd app && flutter run --dart-define=BACKEND_URL=http://192.168.1.10:8080
 | GET | `/trains` | Current snapshot |
 | WS | `/live` | Snapshot pushed every 2 s |
 
-## Regenerate the station list and timetable
+## Timetable and station list
 
-Run these after a new HSL GTFS release. The timetable is built into the backend, and delays only work while it covers today:
+The backend keeps HSL's timetable current by itself: at startup and every night at 04:30 it downloads the new GTFS release if there is one (`TIMETABLE_URL`), builds and checks the metro timetable, and only then replaces the saved copy in `backend/var/` (`TIMETABLE_DIR`, not committed). The download is deleted afterwards; if anything fails, the current timetable stays in use and it retries hourly, up to three times.
+
+A copy is also built into the binary for a first start without network. To refresh that copy by hand:
+
+```bash
+cd backend && cargo run -- build-schedule ~/Downloads/hsl.zip data/metro_schedule.json
+```
+
+The app's station list only changes if the network does (a new station). Regenerate it with:
 
 ```bash
 python3 tools/gen_stations.py ~/Downloads/hsl.zip
-```
-
-```bash
-python3 tools/gen_schedule.py ~/Downloads/hsl.zip
 ```

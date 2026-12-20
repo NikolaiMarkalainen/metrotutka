@@ -44,3 +44,6 @@ app/ios/Runner/GeneratedPluginRegistrant.*
 # Large ad-hoc feed captures (keep the committed sample in data/samples)
 *.log
 captures/
+
+# Backend runtime data (downloaded timetable)
+backend/var/

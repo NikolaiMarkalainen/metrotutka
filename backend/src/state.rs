@@ -47,7 +47,8 @@ struct VehicleState {
 #[derive(Clone)]
 pub struct AppState {
     vehicles: Arc<RwLock<HashMap<u32, VehicleState>>>,
-    schedule: Arc<Schedule>,
+    /// Swapped whole when the nightly refresh brings a new timetable.
+    schedule: Arc<RwLock<Arc<Schedule>>>,
     progress: Arc<RwLock<HashMap<TripKey, Progress>>>,
     alerts: Arc<RwLock<Vec<Alert>>>,
     /// When a message last carried the shift number, to detect feed changes.
@@ -89,11 +90,21 @@ impl AppState {
     pub fn new(schedule: Schedule) -> Self {
         Self {
             vehicles: Default::default(),
-            schedule: Arc::new(schedule),
+            schedule: Arc::new(RwLock::new(Arc::new(schedule))),
             progress: Default::default(),
             alerts: Default::default(),
             last_shift_seen: Default::default(),
         }
+    }
+
+    /// Switch to a new timetable. Delay progress is cleared, as stop indices may differ.
+    pub async fn set_schedule(&self, schedule: Schedule) {
+        *self.schedule.write().await = Arc::new(schedule);
+        self.progress.write().await.clear();
+    }
+
+    pub async fn schedule_covers(&self, day: &str) -> bool {
+        self.schedule.read().await.covers(day)
     }
 
     pub async fn set_alerts(&self, alerts: Vec<Alert>) {
@@ -108,10 +119,11 @@ impl AppState {
     async fn track_delay(&self, u: &Update) {
         let (Some(lat), Some(lon)) = (u.lat, u.lon) else { return };
         let Some(t) = u.tst.as_deref().and_then(|t| DateTime::parse_from_rfc3339(t).ok()) else { return };
-        let Some(trip) = self.schedule.trip(&u.route_id, &u.dir, &u.start, &u.oday) else { return };
+        let schedule = self.schedule.read().await.clone();
+        let Some(trip) = schedule.trip(&u.route_id, &u.dir, &u.start, &u.oday) else { return };
         let mut progress = self.progress.write().await;
         let p = progress.entry(trip_key(u)).or_default();
-        let Some((i, dist)) = self.schedule.stop_at(&trip, lat, lon) else {
+        let Some((i, dist)) = schedule.stop_at(&trip, lat, lon) else {
             p.settle(); // between stations
             return;
         };
@@ -137,10 +149,10 @@ impl AppState {
     /// overdue at its next station (so a train stuck between stations shows as late).
     /// None until the train has passed a station: before that we do
     /// not know which station it is heading for (for example right after a restart).
-    fn current_delay(&self, key: &TripKey, p: Option<&Progress>, now: DateTime<Utc>) -> Option<i64> {
+    fn current_delay(schedule: &Schedule, key: &TripKey, p: Option<&Progress>, now: DateTime<Utc>) -> Option<i64> {
         let p = p?;
         let (stop, delay) = (p.stop?, p.delay_s?);
-        let trip = self.schedule.trip(&key.0, &key.1, &key.2, &key.3)?;
+        let trip = schedule.trip(&key.0, &key.1, &key.2, &key.3)?;
         let next = stop + 1;
         let overdue = (next < trip.stops.len()).then(|| (now - trip.at(next)).num_seconds());
         Some(overdue.map_or(delay, |o| delay.max(o)))
@@ -164,6 +176,7 @@ impl AppState {
         let mut progress = self.progress.write().await;
         progress.retain(|k, _| vehicles.values().any(|s| &trip_key(&s.update) == k));
         let utc_now = Utc::now();
+        let schedule = self.schedule.read().await.clone();
 
         // Coupled units share route, direction, trip start and operating day.
         let mut groups: BTreeMap<(String, String, String, String), Vec<&VehicleState>> = BTreeMap::new();
@@ -184,7 +197,7 @@ impl AppState {
                 let units: Vec<u32> = members.iter().map(|s| s.update.veh).collect();
                 let key = trip_key(u);
                 Train {
-                    delay: self.current_delay(&key, progress.get(&key), utc_now),
+                    delay: Self::current_delay(&schedule, &key, progress.get(&key), utc_now),
                     model: model_for(units[0]),
                     shift: members.iter().find_map(|s| s.shift),
                     units,

@@ -3,11 +3,13 @@
 //! The HSL feed needs no API key; nothing secret is configured here.
 
 mod alerts;
+mod gtfs;
 mod hfp;
 mod schedule;
 mod state;
+mod timetable;
 
-use std::{env, net::SocketAddr, time::Duration};
+use std::{env, net::SocketAddr, path::PathBuf, time::Duration};
 
 use axum::{
     extract::{
@@ -29,23 +31,31 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
+    // `backend build-schedule <hsl.zip> <out.json>`: refresh the built-in timetable copy by hand.
+    let args: Vec<String> = env::args().collect();
+    if args.get(1).map(String::as_str) == Some("build-schedule") {
+        let (Some(zip), Some(out)) = (args.get(2), args.get(3)) else {
+            anyhow::bail!("usage: backend build-schedule <hsl.zip> <out.json>");
+        };
+        let data = gtfs::build(std::path::Path::new(zip))?;
+        data.check(&timetable::today())?;
+        std::fs::write(out, serde_json::to_vec(&data)?)?;
+        println!("wrote {out}: {} trips, {} patterns, valid {} to {}", data.trips.len(), data.patterns.len(), data.valid[0], data.valid[1]);
+        return Ok(());
+    }
+
     let bind: SocketAddr = env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into()).parse()?;
     let mqtt_host = env::var("HFP_HOST").unwrap_or_else(|_| "mqtt.hsl.fi".into());
     let mqtt_port: u16 = env::var("HFP_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8883);
 
     let alerts_url = env::var("ALERTS_URL").unwrap_or_else(|_| alerts::DEFAULT_URL.into());
 
-    let schedule = schedule::Schedule::load()?;
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-    if today < schedule.valid.0 || today > schedule.valid.1 {
-        tracing::warn!(
-            "timetable covers {} to {}, not today: delays are unavailable. Regenerate with tools/gen_schedule.py",
-            schedule.valid.0,
-            schedule.valid.1
-        );
-    }
+    let timetable_url = env::var("TIMETABLE_URL").unwrap_or_else(|_| timetable::DEFAULT_URL.into());
+    let timetable_dir = PathBuf::from(env::var("TIMETABLE_DIR").unwrap_or_else(|_| timetable::DEFAULT_DIR.into()));
 
-    let state = AppState::new(schedule);
+    let schedule = timetable::initial(&timetable::Paths::new(&timetable_dir))?;
+    let state = AppState::new(schedule::Schedule::from(schedule));
+    tokio::spawn(timetable::run(state.clone(), timetable_url, timetable_dir));
     tokio::spawn(run_feed(state.clone(), mqtt_host, mqtt_port));
     tokio::spawn(alerts::run(state.clone(), alerts_url));
     tokio::spawn(watch_shift_field(state.clone()));
