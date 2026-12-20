@@ -87,6 +87,34 @@ pub struct Schedule {
     trips: HashMap<(String, u8, String), Vec<(String, usize)>>,
 }
 
+/// The metro timetable of one operating day, as sent to the app.
+#[derive(Serialize)]
+pub struct DayTimetable {
+    pub day: String,
+    /// Stop patterns: (station, seconds after the trip's departure).
+    pub patterns: Vec<Vec<(String, i64)>>,
+    pub trips: Vec<DayTrip>,
+}
+
+#[derive(Serialize)]
+pub struct DayTrip {
+    /// `M1` or `M2`, as in the live feed.
+    pub route: String,
+    /// HFP direction: 1 eastbound, 2 westbound.
+    pub direction: String,
+    pub headsign: String,
+    /// Scheduled start, "HH:MM" as in HFP (matches a live train's `start`).
+    pub start: String,
+    /// Departure from the first station (UTC).
+    pub departs: String,
+    pub pattern: usize,
+}
+
+/// The operating day at a moment: trips before 04:00 belong to the previous day.
+pub fn operating_day(now: DateTime<Utc>) -> String {
+    (now.with_timezone(&Helsinki) - Duration::hours(4)).format("%Y-%m-%d").to_string()
+}
+
 /// One scheduled trip: when it starts and its stops.
 pub struct Trip<'a> {
     pub start: DateTime<Utc>,
@@ -151,6 +179,32 @@ impl Schedule {
         Some(Trip { start: trip_start(oday, start)?, stops: &self.patterns[*pattern] })
     }
 
+    /// Every metro trip on an operating day, for the app's timetable arrivals.
+    /// The app works out times for the user's station itself, so the user's
+    /// location never reaches the backend.
+    pub fn day(&self, oday: &str) -> DayTimetable {
+        let mut trips: Vec<DayTrip> = self
+            .trips
+            .iter()
+            .flat_map(|((route_id, dir, start), runs)| {
+                runs.iter()
+                    .filter(|(service, _)| self.runs.contains(&(service.clone(), oday.to_string())))
+                    .filter_map(move |(_, pattern)| {
+                        Some(DayTrip {
+                            route: route_id.trim_start_matches("31").trim_end_matches('B').to_string(),
+                            direction: dir.to_string(),
+                            headsign: self.patterns[*pattern].last()?.0.clone(),
+                            start: start.clone(),
+                            departs: trip_start(oday, start)?.to_rfc3339(),
+                            pattern: *pattern,
+                        })
+                    })
+            })
+            .collect();
+        trips.sort_by(|a, b| a.departs.cmp(&b.departs));
+        DayTimetable { day: oday.to_string(), patterns: self.patterns.clone(), trips }
+    }
+
     /// The stop in `trip` nearest to the position, if within [`AT_STATION_M`]: (index, metres).
     pub fn stop_at(&self, trip: &Trip, lat: f64, lon: f64) -> Option<(usize, f64)> {
         trip.stops
@@ -208,6 +262,19 @@ mod tests {
         let mut no_station = Schedule::built_in().unwrap();
         no_station.stations.remove("Kamppi");
         assert!(no_station.check("2026-12-20").is_err(), "station missing");
+    }
+
+    #[test]
+    fn day_timetable_lists_trips_in_order() {
+        let s = Schedule::load().unwrap();
+        let d = s.day("2026-12-20");
+        assert_eq!(d.trips.len(), 383); // Sunday service
+        assert!(d.trips.windows(2).all(|w| w[0].departs <= w[1].departs));
+        let t = d.trips.iter().find(|t| t.route == "M2" && t.direction == "2" && t.start == "16:27").unwrap();
+        assert_eq!(t.headsign, "Tapiola");
+        assert_eq!(t.departs, "2026-12-20T14:27:00+00:00");
+        assert_eq!(operating_day("2026-12-20T23:30:00Z".parse().unwrap()), "2026-12-20"); // 01:30 Helsinki
+        assert_eq!(operating_day("2026-12-21T03:00:00Z".parse().unwrap()), "2026-12-21"); // 05:00 Helsinki
     }
 
     #[test]

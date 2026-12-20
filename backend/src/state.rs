@@ -103,6 +103,12 @@ impl AppState {
         self.progress.write().await.clear();
     }
 
+    /// Today's metro timetable (the current operating day).
+    pub async fn timetable_today(&self) -> crate::schedule::DayTimetable {
+        let day = crate::schedule::operating_day(Utc::now());
+        self.schedule.read().await.day(&day)
+    }
+
     pub async fn schedule_covers(&self, day: &str) -> bool {
         self.schedule.read().await.covers(day)
     }

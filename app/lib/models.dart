@@ -144,42 +144,140 @@ class ServiceAlert {
   );
 }
 
-/// Every train on its way to [station], soonest first, with estimated seconds
-/// to get there. [westTo] / [eastTo] limit each direction to one destination.
-List<({Train train, int seconds})> arrivalsAt(
+/// A metro trip from HSL's timetable for today (from the backend's /timetable).
+class ScheduledTrip {
+  ScheduledTrip({
+    required this.route,
+    required this.direction,
+    required this.headsign,
+    required this.start,
+    required this.departs,
+    required this.stops,
+  });
+  final String route, direction, headsign, start;
+
+  /// Departure from the first station.
+  final DateTime departs;
+
+  /// (station, seconds after [departs]) in travel order.
+  final List<(String, int)> stops;
+
+  bool get westbound => direction == '2';
+
+  /// Same key as a live train's trip: line, direction and scheduled start.
+  String get key => '$route|$direction|$start';
+
+  /// Scheduled time at [station], or null if the trip does not stop there.
+  DateTime? at(String station) {
+    for (final (name, offset) in stops) {
+      if (name == station) return departs.add(Duration(seconds: offset));
+    }
+    return null;
+  }
+}
+
+/// Today's metro timetable.
+class DayTimetable {
+  DayTimetable(this.day, this.trips);
+  final String day;
+  final List<ScheduledTrip> trips;
+
+  factory DayTimetable.fromJson(Map<String, dynamic> j) {
+    final patterns = [
+      for (final p in j['patterns'] as List)
+        [for (final s in p as List) ((s as List)[0] as String, (s[1] as num).toInt())],
+    ];
+    return DayTimetable(j['day'] as String, [
+      for (final t in j['trips'] as List)
+        ScheduledTrip(
+          route: t['route'] as String,
+          direction: t['direction'] as String,
+          headsign: t['headsign'] as String,
+          start: t['start'] as String,
+          departs: DateTime.parse(t['departs'] as String),
+          stops: patterns[t['pattern'] as int],
+        ),
+    ]);
+  }
+}
+
+/// A train arriving at a station: a live train with an estimate, or, for trips
+/// not running yet, a timetable trip with its scheduled time.
+class Arrival {
+  Arrival.live(Train this.train, this.seconds) : scheduled = null;
+  Arrival.scheduled(ScheduledTrip this.scheduled, this.seconds) : train = null;
+  final Train? train;
+  final ScheduledTrip? scheduled;
+
+  /// Seconds from now until it reaches the station (0 = there now).
+  final int seconds;
+
+  bool get isLive => train != null;
+  bool get westbound => train?.westbound ?? scheduled!.westbound;
+  String get route => train?.route ?? scheduled!.route;
+  String get headsign => train?.headsign ?? scheduled!.headsign;
+}
+
+/// Key of a live train's trip, comparable with [ScheduledTrip.key].
+String tripKey(Train t) => '${t.route}|${t.direction}|${t.start}';
+
+/// Every train on its way to [station], soonest first: live trains with their
+/// estimate, then, from [timetable], trips that no live train covers yet,
+/// with their scheduled time, until the end of the day.
+/// [westTo] / [eastTo] limit each direction to one destination.
+List<Arrival> arrivalsAt(
   List<Train> trains,
   String station, {
   required DateTime now,
   String? westTo,
   String? eastTo,
+  DayTimetable? timetable,
 }) {
-  final out = <({Train train, int seconds})>[];
+  bool wanted(bool west, String headsign) {
+    final to = west ? westTo : eastTo;
+    return to == null || headsign == to;
+  }
+
+  final out = <Arrival>[];
   for (final t in trains) {
-    final to = t.westbound ? westTo : eastTo;
-    if (to != null && t.headsign != to) continue;
+    if (!wanted(t.westbound, t.headsign)) continue;
     final s = t.secondsTo(station, now);
-    if (s != null) out.add((train: t, seconds: s));
+    if (s != null) out.add(Arrival.live(t, s));
+  }
+  if (timetable != null) {
+    final live = {for (final t in trains) tripKey(t)};
+    for (final trip in timetable.trips) {
+      if (live.contains(trip.key) || !wanted(trip.westbound, trip.headsign)) continue;
+      final at = trip.at(station);
+      if (at == null || at.isBefore(now)) continue;
+      out.add(Arrival.scheduled(trip, at.difference(now).inSeconds));
+    }
   }
   return out..sort((a, b) => a.seconds.compareTo(b.seconds));
 }
 
-/// The next train in one direction to reach [station]: the train and its
-/// estimated seconds to get there. [destination] limits it to trains going
-/// there (the lane filter). Null when no train is on its way.
-({Train train, int seconds})? nextArrival(
+/// The next train in one direction to reach [station], live or scheduled.
+/// [destination] limits it to trains going there (the lane filter).
+Arrival? nextArrival(
   List<Train> trains,
   String station, {
   required bool west,
   String? destination,
   required DateTime now,
+  DayTimetable? timetable,
 }) {
-  ({Train train, int seconds})? best;
-  for (final t in trains) {
-    if (t.westbound != west || (destination != null && t.headsign != destination)) continue;
-    final s = t.secondsTo(station, now);
-    if (s != null && (best == null || s < best.seconds)) best = (train: t, seconds: s);
+  final all = arrivalsAt(
+    trains,
+    station,
+    now: now,
+    westTo: west ? destination : null,
+    eastTo: west ? null : destination,
+    timetable: timetable,
+  );
+  for (final a in all) {
+    if (a.westbound == west) return a;
   }
-  return best;
+  return null;
 }
 
 class Snapshot {

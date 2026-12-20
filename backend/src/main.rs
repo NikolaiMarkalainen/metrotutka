@@ -64,6 +64,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/health", get(|| async { "ok" }))
         .route("/trains", get(get_trains))
         .route("/live", get(live))
+        .route("/timetable", get(get_timetable))
         .with_state(state);
 
     tracing::info!("listening on http://{bind}");
@@ -121,6 +122,11 @@ async fn watch_shift_field(state: AppState) {
 
 async fn get_trains(State(state): State<AppState>) -> impl IntoResponse {
     Json(state.snapshot().await)
+}
+
+/// Today's metro timetable, so the app can list scheduled arrivals.
+async fn get_timetable(State(state): State<AppState>) -> impl IntoResponse {
+    Json(state.timetable_today().await)
 }
 
 async fn live(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {

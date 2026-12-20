@@ -38,6 +38,7 @@ cd app && flutter run --dart-define=BACKEND_URL=http://192.168.1.10:8080
 | GET | `/health` | Liveness check |
 | GET | `/trains` | Current snapshot |
 | WS | `/live` | Snapshot pushed every 2 s |
+| GET | `/timetable` | Today's metro timetable (all trips of the operating day) |
 
 ## Timetable and station list
 

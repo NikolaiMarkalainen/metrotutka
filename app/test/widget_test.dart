@@ -32,6 +32,61 @@ Train train({required String route, required String headsign, required (double, 
 }
 
 void main() {
+  test('timetable fills arrivals for trips not running yet, until the end of the day', () {
+    final now = DateTime.utc(2026, 12, 20, 15, 8);
+    final timetable = DayTimetable.fromJson({
+      'day': '2026-12-20',
+      'patterns': [
+        [
+          ['Kivenlahti', 0],
+          ['Herttoniemi', 2100],
+          ['Vuosaari', 2580],
+        ],
+      ],
+      'trips': [
+        // Already left Herttoniemi: not shown.
+        {
+          'route': 'M1',
+          'direction': '1',
+          'headsign': 'Vuosaari',
+          'start': '16:00',
+          'departs': '2026-12-20T14:00:00Z',
+          'pattern': 0,
+        },
+        // Running live (same key as the live train below): the live estimate is used instead.
+        {
+          'route': 'M1',
+          'direction': '1',
+          'headsign': 'Vuosaari',
+          'start': '16:42',
+          'departs': '2026-12-20T14:42:00Z',
+          'pattern': 0,
+        },
+        // Not started yet: shown with its scheduled time, 15:35 + 35 min = 16:10 UTC.
+        {
+          'route': 'M1',
+          'direction': '1',
+          'headsign': 'Vuosaari',
+          'start': '17:35',
+          'departs': '2026-12-20T15:35:00Z',
+          'pattern': 0,
+        },
+      ],
+    });
+    final live = train(route: 'M1', headsign: 'Vuosaari', at: stationCoords['Kulosaari']!); // start 16:42
+    final all = arrivalsAt([live], 'Herttoniemi', now: now, timetable: timetable);
+    expect(all.length, 2);
+    expect(all.first.isLive, isTrue);
+    expect(all.last.isLive, isFalse);
+    expect(all.last.seconds, const Duration(hours: 1, minutes: 2).inSeconds); // 15:08 -> 16:10
+    expect(all.last.headsign, 'Vuosaari');
+    expect(arrivalsAt([], 'Herttoniemi', now: now, timetable: timetable, eastTo: 'Mellunmäki'), isEmpty);
+    // With no live train at all, the strip falls back to the timetable.
+    final next = nextArrival([], 'Herttoniemi', west: false, now: now, timetable: timetable)!;
+    expect(next.isLive, isFalse);
+    expect(next.scheduled!.start, '16:42');
+  });
+
   test('arrival at a station: live first segment plus timetable run times, only if ahead', () {
     final now = DateTime.utc(2026, 12, 20, 15, 8); // = last_seen, so no countdown yet
     int seg(String a, String b) => segmentSeconds['$a|$b']!;

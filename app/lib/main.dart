@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
@@ -123,10 +125,22 @@ class _HomePageState extends State<HomePage> {
   /// Kept here so the next-arrival strip follows the same choice.
   String? westTo, eastTo;
 
+  /// Today's timetable, for trains not running yet. Refetched every 30 minutes
+  /// (also picks up the next day and a refreshed timetable).
+  DayTimetable? timetable;
+  Timer? _timetableTimer;
+
+  Future<void> _loadTimetable() async {
+    final t = await api.timetable();
+    if (t != null && mounted) setState(() => timetable = t);
+  }
+
   @override
   void initState() {
     super.initState();
     widget.location.addListener(_onLocation);
+    _loadTimetable();
+    _timetableTimer = Timer.periodic(const Duration(minutes: 30), (_) => _loadTimetable());
   }
 
   void _onLocation() => setState(() {});
@@ -134,6 +148,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     widget.location.removeListener(_onLocation);
+    _timetableTimer?.cancel();
     search.dispose();
     super.dispose();
   }
@@ -180,6 +195,7 @@ class _HomePageState extends State<HomePage> {
                       NextTrainsBar(
                         snapshot: data,
                         station: location.nearest!.station,
+                        timetable: timetable,
                         open: widget.nextTrains.value,
                         onToggle: () => setState(widget.nextTrains.toggle),
                         westTo: westTo,
@@ -189,6 +205,7 @@ class _HomePageState extends State<HomePage> {
                           station: location.nearest!.station,
                           westTo: westTo,
                           eastTo: eastTo,
+                          timetable: timetable,
                           api: api,
                           stream: stream,
                           initial: data,
@@ -327,6 +344,7 @@ class NextTrainsBar extends StatelessWidget {
     super.key,
     required this.snapshot,
     required this.station,
+    this.timetable,
     this.open = true,
     this.onToggle,
     this.westTo,
@@ -335,6 +353,7 @@ class NextTrainsBar extends StatelessWidget {
   });
   final Snapshot snapshot;
   final String station;
+  final DayTimetable? timetable;
 
   /// Folded to just its title line when false; [onToggle] folds and unfolds it.
   final bool open;
@@ -349,7 +368,14 @@ class NextTrainsBar extends StatelessWidget {
     final now = DateTime.now();
 
     Widget side(bool west) {
-      final next = nextArrival(snapshot.trains, station, west: west, destination: west ? westTo : eastTo, now: now);
+      final next = nextArrival(
+        snapshot.trains,
+        station,
+        west: west,
+        destination: west ? westTo : eastTo,
+        now: now,
+        timetable: timetable,
+      );
       return Expanded(
         child: LaneCell(
           west: west,
@@ -369,17 +395,17 @@ class NextTrainsBar extends StatelessWidget {
                           ),
                           Row(
                             children: [
-                              ShiftBadge(train: next.train, fontSize: 11),
+                              ArrivalBadge(arrival: next),
                               const SizedBox(width: 4),
                               Flexible(
                                 child: Text(
-                                  '${next.train.route} ${next.train.headsign}',
+                                  '${next.route} ${next.headsign}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: text.bodySmall,
                                 ),
                               ),
-                              if (next.train.lateMinutes case final m?)
+                              if (next.train?.lateMinutes case final m?)
                                 Text(
                                   ' ${S.lateShort(m)}',
                                   style: text.bodySmall?.copyWith(
@@ -452,6 +478,7 @@ void showArrivals(
   required String station,
   String? westTo,
   String? eastTo,
+  DayTimetable? timetable,
   required Api api,
   required Stream<Snapshot> stream,
   required Snapshot initial,
@@ -469,11 +496,18 @@ void showArrivals(
         initialData: initial,
         builder: (context, snap) {
           final now = DateTime.now();
-          final all = arrivalsAt(snap.data!.trains, station, now: now, westTo: westTo, eastTo: eastTo);
+          final all = arrivalsAt(
+            snap.data!.trains,
+            station,
+            now: now,
+            westTo: westTo,
+            eastTo: eastTo,
+            timetable: timetable,
+          );
           final text = Theme.of(context).textTheme;
 
           Widget column(bool west) {
-            final list = all.where((a) => a.train.westbound == west).toList();
+            final list = all.where((a) => a.westbound == west).toList();
             return Expanded(
               child: LaneCell(
                 west: west,
@@ -507,7 +541,14 @@ void showArrivals(
                         child: Text(S.noTrainComing, style: text.bodyMedium),
                       ),
                     for (final a in list)
-                      ArrivalCard(arrival: a, now: now, onTap: () => openDetail(context, a.train, api, stream)),
+                      ArrivalCard(
+                        arrival: a,
+                        now: now,
+                        onTap: switch (a.train) {
+                          final t? => () => openDetail(context, t, api, stream),
+                          null => null,
+                        },
+                      ),
                   ],
                 ),
               ),
@@ -537,23 +578,46 @@ void showArrivals(
   );
 }
 
-/// One arriving train in the arrivals list: time first, then shift, line and destination.
+/// Shift badge for a live train; an "Aikataulu" tag for a timetable trip
+/// (its shift is not known until it runs).
+class ArrivalBadge extends StatelessWidget {
+  const ArrivalBadge({super.key, required this.arrival});
+  final Arrival arrival;
+
+  @override
+  Widget build(BuildContext context) {
+    if (arrival.train case final t?) return ShiftBadge(train: t, fontSize: 11);
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        border: Border.all(color: scheme.outline),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(S.scheduled, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+    );
+  }
+}
+
+/// One arriving train in the arrivals list: time first, then shift (or
+/// "Aikataulu"), line and destination. Live trains open their details.
 class ArrivalCard extends StatelessWidget {
-  const ArrivalCard({super.key, required this.arrival, required this.now, required this.onTap});
-  final ({Train train, int seconds}) arrival;
+  const ArrivalCard({super.key, required this.arrival, required this.now, this.onTap});
+  final Arrival arrival;
   final DateTime now;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
     final t = arrival.train;
     return Card(
       margin: const EdgeInsets.fromLTRB(2, 0, 2, 6),
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: modelColor(t.model), width: 1.5),
+        side: t == null ? BorderSide(color: scheme.outlineVariant) : BorderSide(color: modelColor(t.model), width: 1.5),
       ),
       child: InkWell(
         onTap: onTap,
@@ -579,10 +643,10 @@ class ArrivalCard extends StatelessWidget {
               const SizedBox(height: 4),
               Row(
                 children: [
-                  ShiftBadge(train: t, fontSize: 11),
+                  ArrivalBadge(arrival: arrival),
                   const SizedBox(width: 6),
-                  Text(t.route, style: text.labelLarge),
-                  if (t.lateMinutes case final m?)
+                  Text(arrival.route, style: text.labelLarge),
+                  if (t?.lateMinutes case final m?)
                     Text(
                       ' ${S.lateShort(m)}',
                       style: text.labelLarge?.copyWith(color: lateColor(context), fontWeight: FontWeight.w800),
@@ -591,7 +655,7 @@ class ArrivalCard extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                '${S.heading(t.headsign)} · ${t.model}',
+                t == null ? S.heading(arrival.headsign) : '${S.heading(arrival.headsign)} · ${t.model}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: text.bodySmall,

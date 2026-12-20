@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -13,6 +14,22 @@ const backendUrl = String.fromEnvironment('BACKEND_URL', defaultValue: 'http://1
 class Api {
   Api({String baseUrl = backendUrl}) : base = Uri.parse(baseUrl);
   final Uri base;
+
+  /// Today's metro timetable, for scheduled arrivals. Null if unreachable.
+  Future<DayTimetable?> timetable() async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final req = await client.getUrl(base.replace(path: '/timetable'));
+      final res = await req.close();
+      if (res.statusCode != 200) return null;
+      final body = await res.transform(utf8.decoder).join();
+      return DayTimetable.fromJson(jsonDecode(body) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
 
   /// Live snapshots from the backend, reconnecting forever on errors.
   Stream<Snapshot> live() async* {
