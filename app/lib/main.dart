@@ -186,37 +186,45 @@ class LineView extends StatelessWidget {
       return [GapRow(trains: trains, onTap: (t) => openDetail(context, t, api, stream))];
     }
 
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 24),
+    // The lane header stays pinned at the top; everything below it scrolls.
+    return Column(
       children: [
-        const Legend(),
-        for (var i = 0; i < trunkStations.length; i++) ...[
-          station(trunkStations[i], first: i == 0),
-          if (i + 1 < trunkStations.length) ...gap(trunkStations[i], trunkStations[i + 1]),
-        ],
-        for (final (title, branch) in [
-          (S.towardsVuosaari, vuosaariBranch),
-          (S.towardsMellunmaki, mellunmakiBranch),
-        ]) ...[
-          section(title),
-          for (var i = 0; i < branch.length; i++) ...[
-            ...gap(i == 0 ? trunkStations.last : branch[i - 1], branch[i]),
-            station(branch[i], last: i == branch.length - 1),
-          ],
-        ],
-        if (unknown.isNotEmpty) ...[
-          section(S.positionUnknownSection),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final t in unknown) TrainChip(train: t, onTap: () => openDetail(context, t, api, stream)),
+        const LaneHeader(),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              const Legend(),
+              for (var i = 0; i < trunkStations.length; i++) ...[
+                station(trunkStations[i], first: i == 0),
+                if (i + 1 < trunkStations.length) ...gap(trunkStations[i], trunkStations[i + 1]),
               ],
-            ),
+              for (final (title, branch) in [
+                (S.towardsVuosaari, vuosaariBranch),
+                (S.towardsMellunmaki, mellunmakiBranch),
+              ]) ...[
+                section(title),
+                for (var i = 0; i < branch.length; i++) ...[
+                  ...gap(i == 0 ? trunkStations.last : branch[i - 1], branch[i]),
+                  station(branch[i], last: i == branch.length - 1),
+                ],
+              ],
+              if (unknown.isNotEmpty) ...[
+                section(S.positionUnknownSection),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final t in unknown) TrainChip(train: t, onTap: () => openDetail(context, t, api, stream)),
+                    ],
+                  ),
+                ),
+              ],
+            ],
           ),
-        ],
+        ),
       ],
     );
   }
@@ -251,7 +259,6 @@ class Legend extends StatelessWidget {
             ],
           ),
         ),
-        const LaneHeader(),
       ],
     );
   }
@@ -501,15 +508,23 @@ class TrainChip extends StatelessWidget {
                 Text(train.id, style: const TextStyle(fontSize: 11)),
               ],
             ),
-            // The lane already shows the direction, so the chip only needs the time.
-            if (train.secondsToNext(DateTime.now()) case final secs?)
-              Padding(
-                padding: const EdgeInsets.only(left: 2, top: 1),
-                child: Text(
-                  S.eta(secs),
-                  style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                ),
+            // Direction arrow on every chip, so it reads even when the lane header is off screen.
+            Padding(
+              padding: const EdgeInsets.only(left: 1, top: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DirectionIcon(west: train.westbound, size: 14),
+                  if (train.secondsToNext(DateTime.now()) case final secs?) ...[
+                    const SizedBox(width: 4),
+                    Text(
+                      S.eta(secs),
+                      style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    ),
+                  ],
+                ],
               ),
+            ),
           ],
         ),
       ),
