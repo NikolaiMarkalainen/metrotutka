@@ -36,13 +36,20 @@ class ThemeController extends ValueNotifier<ThemeMode> {
 
 const metroOrange = Color(0xFFFF6319);
 
-/// Model colours: clearly different hues, none close to the orange line colour.
+/// Model colours: M100 white, M200 green, M300 orange.
 Color modelColor(String model) => switch (model) {
-  'M100' => const Color(0xFF1E5BD8), // blue
+  'M100' => Colors.white,
   'M200' => const Color(0xFF13A538), // green
-  'M300' => const Color(0xFFB0179E), // magenta
+  'M300' => const Color(0xFFF28C00), // orange, a little more amber than the line colour
   _ => Colors.black54,
 };
+
+/// Readable text on a model-coloured fill.
+Color modelTextColor(String model) =>
+    ThemeData.estimateBrightnessForColor(modelColor(model)) == Brightness.light ? Colors.black : Colors.white;
+
+/// Edge for model-coloured shapes. White (M100) gets a grey edge so it shows on a light background.
+Color modelEdgeColor(String model) => model == 'M100' ? Colors.grey : modelColor(model);
 
 class MetrotutkaApp extends StatelessWidget {
   const MetrotutkaApp({super.key, required this.theme});
@@ -225,7 +232,7 @@ class Legend extends StatelessWidget {
     Widget item(String m) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        CircleAvatar(radius: 5, backgroundColor: modelColor(m)),
+        ModelDot(model: m, radius: 5),
         const SizedBox(width: 4),
         Text(m, style: Theme.of(context).textTheme.bodySmall),
       ],
@@ -439,10 +446,14 @@ class ShiftBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: fontSize * 0.6, vertical: fontSize * 0.15),
-      decoration: BoxDecoration(color: modelColor(train.model), borderRadius: BorderRadius.circular(fontSize)),
+      decoration: BoxDecoration(
+        color: modelColor(train.model),
+        borderRadius: BorderRadius.circular(fontSize),
+        border: Border.all(color: modelEdgeColor(train.model)),
+      ),
       child: Text(
         train.shortLabel,
-        style: TextStyle(color: Colors.white, fontSize: fontSize, fontWeight: FontWeight.w600),
+        style: TextStyle(color: modelTextColor(train.model), fontSize: fontSize, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -478,7 +489,7 @@ class TrainChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: c.withValues(alpha: 0.15),
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: c),
+          border: Border.all(color: modelEdgeColor(train.model)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -634,7 +645,7 @@ class TrainDetail extends StatelessWidget {
                         spacing: 8,
                         children: [
                           Chip(
-                            avatar: CircleAvatar(backgroundColor: modelColor(t.model), radius: 6),
+                            avatar: ModelDot(model: t.model, radius: 6),
                             label: Text(t.model),
                           ),
                           Chip(label: Text(t.route)),
@@ -662,4 +673,22 @@ class TrainDetail extends StatelessWidget {
       },
     );
   }
+}
+
+/// A small dot in a model's colour.
+class ModelDot extends StatelessWidget {
+  const ModelDot({super.key, required this.model, required this.radius});
+  final String model;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: radius * 2,
+    height: radius * 2,
+    decoration: BoxDecoration(
+      color: modelColor(model),
+      shape: BoxShape.circle,
+      border: Border.all(color: modelEdgeColor(model)),
+    ),
+  );
 }
