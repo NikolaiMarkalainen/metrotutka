@@ -30,6 +30,18 @@ Train train({required String route, required String headsign, required (double, 
 }
 
 void main() {
+  test('shift search: exact match first, then prefix matches, unknown shifts never match', () {
+    final at = stationCoords['Kamppi']!;
+    final trains = [
+      for (final n in [12, 1, 21, 10, null]) train(route: 'M1', headsign: 'Kivenlahti', at: at, shift: n),
+    ];
+    List<int?> shifts(String q) => searchShift(trains, q).map((t) => t.shift).toList();
+    expect(shifts(''), [12, 1, 21, 10, null]);
+    expect(shifts('1'), [1, 10, 12]);
+    expect(shifts(' 21 '), [21]);
+    expect(shifts('5'), isEmpty);
+  });
+
   test('time to next station uses the segment run time', () {
     final atKamppi = train(route: 'M1', headsign: 'Kivenlahti', at: stationCoords['Kamppi']!).position!;
     expect(atKamppi.to, 'Ruoholahti');

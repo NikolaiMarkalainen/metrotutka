@@ -1,6 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
@@ -564,12 +565,44 @@ class TrainList extends StatefulWidget {
 
 class _TrainListState extends State<TrainList> {
   String? model;
+  final search = TextEditingController();
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final trains = widget.snapshot.trains.where((t) => model == null || t.model == model).toList();
+    final byModel = widget.snapshot.trains.where((t) => model == null || t.model == model).toList();
+    final query = search.text.trim();
+    final trains = searchShift(byModel, query);
     return Column(
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+          child: TextField(
+            controller: search,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            textInputAction: TextInputAction.search,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: S.searchShift,
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: S.clearSearch,
+                      icon: const Icon(Icons.clear),
+                      onPressed: () => setState(search.clear),
+                    ),
+              border: const OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.all(8),
           child: Wrap(
@@ -584,8 +617,20 @@ class _TrainListState extends State<TrainList> {
             ],
           ),
         ),
+        if (trains.isEmpty && query.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              children: [
+                Text(S.shiftNotFound(query), style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                Text(S.shiftNotFoundHint, textAlign: TextAlign.center),
+              ],
+            ),
+          ),
         Expanded(
           child: ListView.separated(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             itemCount: trains.length,
             separatorBuilder: (_, _) => const Divider(height: 1),
             itemBuilder: (context, i) {

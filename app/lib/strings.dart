@@ -21,6 +21,10 @@ abstract final class S {
 
   // Train list
   static const filterAll = 'Kaikki';
+  static const searchShift = 'Hae vuoronumerolla';
+  static const clearSearch = 'Tyhjennä haku';
+  static String shiftNotFound(String q) => 'Vuoronumeroa $q ei löytynyt.';
+  static const shiftNotFoundHint = 'Juna näkyy haussa, kun se on ilmoittanut vuoronumeronsa.';
   static String atStation(String name) => 'asemalla $name';
   static String betweenStations(String from, String to) => '$from → $to';
   static String heading(String to) => '→ $to';

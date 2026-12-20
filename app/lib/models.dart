@@ -67,6 +67,24 @@ class Train {
   String get shortLabel => shift?.toString() ?? '?';
 }
 
+/// Trains whose shift number (vuoronumero) starts with [query], exact matches first.
+/// An empty query returns every train; trains with no reported shift never match a query.
+List<Train> searchShift(List<Train> trains, String query) {
+  final q = query.trim();
+  if (q.isEmpty) return trains;
+  final exact = <Train>[], prefix = <Train>[];
+  for (final t in trains) {
+    final s = t.shift?.toString();
+    if (s == q) {
+      exact.add(t);
+    } else if (s != null && s.startsWith(q)) {
+      prefix.add(t);
+    }
+  }
+  prefix.sort((a, b) => a.shift!.compareTo(b.shift!));
+  return [...exact, ...prefix];
+}
+
 class Snapshot {
   Snapshot(this.generatedAt, this.trains);
   final DateTime generatedAt;
