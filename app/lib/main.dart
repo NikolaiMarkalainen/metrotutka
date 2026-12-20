@@ -15,10 +15,28 @@ import 'strings.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
-  runApp(MetrotutkaApp(theme: ThemeController(prefs), location: UserLocation(prefs)));
+  runApp(
+    MetrotutkaApp(
+      theme: ThemeController(prefs),
+      location: UserLocation(prefs),
+      nextTrains: SavedFlag(prefs, 'showNextTrains', initial: true),
+    ),
+  );
 }
 
 /// Light / dark / follow-system choice, remembered between launches.
+/// An on/off choice remembered between launches.
+class SavedFlag extends ValueNotifier<bool> {
+  SavedFlag(this._prefs, this._key, {required bool initial}) : super(_prefs.getBool(_key) ?? initial);
+  final SharedPreferences _prefs;
+  final String _key;
+
+  void toggle() {
+    value = !value;
+    _prefs.setBool(_key, value);
+  }
+}
+
 class ThemeController extends ValueNotifier<ThemeMode> {
   ThemeController(this._prefs)
     : super(ThemeMode.values.firstWhere((m) => m.name == _prefs.getString(_key), orElse: () => ThemeMode.system));
@@ -53,7 +71,8 @@ Color modelTextColor(String model) =>
     ThemeData.estimateBrightnessForColor(modelColor(model)) == Brightness.light ? Colors.black : Colors.white;
 
 class MetrotutkaApp extends StatelessWidget {
-  const MetrotutkaApp({super.key, required this.theme, required this.location});
+  const MetrotutkaApp({super.key, required this.theme, required this.location, required this.nextTrains});
+  final SavedFlag nextTrains;
   final ThemeController theme;
   final UserLocation location;
 
@@ -74,14 +93,17 @@ class MetrotutkaApp extends StatelessWidget {
         themeMode: mode,
         theme: ThemeData(colorSchemeSeed: metroOrange, useMaterial3: true),
         darkTheme: ThemeData(colorSchemeSeed: metroOrange, brightness: Brightness.dark, useMaterial3: true),
-        home: HomePage(theme: theme, location: location),
+        home: HomePage(theme: theme, location: location, nextTrains: nextTrains),
       ),
     );
   }
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.theme, required this.location});
+  const HomePage({super.key, required this.theme, required this.location, required this.nextTrains});
+
+  /// Whether the next-trains strip is open (it can be folded to its title line).
+  final SavedFlag nextTrains;
   final ThemeController theme;
   final UserLocation location;
 
@@ -158,6 +180,8 @@ class _HomePageState extends State<HomePage> {
                       NextTrainsBar(
                         snapshot: data,
                         station: location.nearest!.station,
+                        open: widget.nextTrains.value,
+                        onToggle: () => setState(widget.nextTrains.toggle),
                         westTo: westTo,
                         eastTo: eastTo,
                         onTap: () => showArrivals(
@@ -303,12 +327,18 @@ class NextTrainsBar extends StatelessWidget {
     super.key,
     required this.snapshot,
     required this.station,
+    this.open = true,
+    this.onToggle,
     this.westTo,
     this.eastTo,
     required this.onTap,
   });
   final Snapshot snapshot;
   final String station;
+
+  /// Folded to just its title line when false; [onToggle] folds and unfolds it.
+  final bool open;
+  final VoidCallback? onToggle;
   final String? westTo, eastTo;
   final VoidCallback onTap;
 
@@ -373,37 +403,50 @@ class NextTrainsBar extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: 4),
-            child: Row(
-              children: [
-                Icon(Icons.person_pin_circle, size: 16, color: scheme.primary),
-                const SizedBox(width: 4),
-                Text(S.nextTrainsAt(station), style: text.labelMedium),
-              ],
-            ),
-          ),
-          Material(
+          InkWell(
+            onTap: onToggle,
             borderRadius: BorderRadius.circular(8),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 4),
               child: Row(
                 children: [
-                  side(true),
-                  side(false),
-                  Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+                  Icon(Icons.person_pin_circle, size: 16, color: scheme.primary),
+                  const SizedBox(width: 4),
+                  Expanded(child: Text(S.nextTrainsAt(station), style: text.labelMedium)),
+                  Tooltip(
+                    message: open ? S.hideNextTrains : S.showNextTrains,
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Icon(open ? Icons.expand_less : Icons.expand_more, color: scheme.onSurfaceVariant),
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
+          if (open)
+            Material(
+              borderRadius: BorderRadius.circular(8),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onTap,
+                child: Row(
+                  children: [
+                    side(true),
+                    side(false),
+                    Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
 }
 
-/// All trains on their way to [station], soonest first, updating live.
+/// All trains on their way to [station], updating live: westbound in the left
+/// column, eastbound in the right, each soonest first.
 void showArrivals(
   BuildContext context, {
   required String station,
@@ -426,8 +469,51 @@ void showArrivals(
         initialData: initial,
         builder: (context, snap) {
           final now = DateTime.now();
-          final list = arrivalsAt(snap.data!.trains, station, now: now, westTo: westTo, eastTo: eastTo);
+          final all = arrivalsAt(snap.data!.trains, station, now: now, westTo: westTo, eastTo: eastTo);
           final text = Theme.of(context).textTheme;
+
+          Widget column(bool west) {
+            final list = all.where((a) => a.train.westbound == west).toList();
+            return Expanded(
+              child: LaneCell(
+                west: west,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+                      child: Row(
+                        children: [
+                          DirectionIcon(west: west, size: 20),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(west ? S.westbound : S.eastbound, style: text.labelLarge),
+                                Text(switch (west ? westTo : eastTo) {
+                                  final to? => S.onlyTo(to),
+                                  null => west ? S.westboundEnds : S.eastboundEnds,
+                                }, style: text.bodySmall),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (list.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Text(S.noTrainComing, style: text.bodyMedium),
+                      ),
+                    for (final a in list)
+                      ArrivalCard(arrival: a, now: now, onTap: () => openDetail(context, a.train, api, stream)),
+                  ],
+                ),
+              ),
+            );
+          }
+
           return ListView(
             controller: controller,
             padding: const EdgeInsets.only(bottom: 24),
@@ -437,54 +523,85 @@ void showArrivals(
                 child: Text(S.arrivalsAt(station), style: text.titleLarge),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                 child: Text(S.arrivalsHint, style: text.bodySmall),
               ),
-              if (list.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(S.noArrivals)),
-              for (final a in list)
-                ListTile(
-                  leading: SizedBox(
-                    width: 48,
-                    child: Center(child: ShiftBadge(train: a.train)),
-                  ),
-                  title: Row(
-                    children: [
-                      DirectionIcon(west: a.train.westbound),
-                      const SizedBox(width: 6),
-                      Flexible(child: Text('${a.train.route} ${S.heading(a.train.headsign)}')),
-                    ],
-                  ),
-                  subtitle: Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(text: a.train.model),
-                        if (a.train.lateMinutes case final m?)
-                          TextSpan(
-                            text: ' · ${S.late(m)}',
-                            style: TextStyle(color: lateColor(context), fontWeight: FontWeight.w700),
-                          ),
-                      ],
-                    ),
-                  ),
-                  trailing: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        a.seconds == 0 ? S.atStationNow : S.eta(a.seconds),
-                        style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      Text(S.clock(now.add(Duration(seconds: a.seconds))), style: text.bodySmall),
-                    ],
-                  ),
-                  onTap: () => openDetail(context, a.train, api, stream),
-                ),
+              IntrinsicHeight(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [column(true), column(false)]),
+              ),
             ],
           );
         },
       ),
     ),
   );
+}
+
+/// One arriving train in the arrivals list: time first, then shift, line and destination.
+class ArrivalCard extends StatelessWidget {
+  const ArrivalCard({super.key, required this.arrival, required this.now, required this.onTap});
+  final ({Train train, int seconds}) arrival;
+  final DateTime now;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final t = arrival.train;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(2, 0, 2, 6),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: modelColor(t.model), width: 1.5),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Flexible(
+                    child: Text(
+                      arrival.seconds == 0 ? S.atStationNow : S.eta(arrival.seconds),
+                      style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(S.clock(now.add(Duration(seconds: arrival.seconds))), style: text.bodySmall),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  ShiftBadge(train: t, fontSize: 11),
+                  const SizedBox(width: 6),
+                  Text(t.route, style: text.labelLarge),
+                  if (t.lateMinutes case final m?)
+                    Text(
+                      ' ${S.lateShort(m)}',
+                      style: text.labelLarge?.copyWith(color: lateColor(context), fontWeight: FontWeight.w800),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '${S.heading(t.headsign)} · ${t.model}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodySmall,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Delay colour: readable red in both themes.

@@ -63,6 +63,8 @@ abstract final class S {
   static String nextTrainsAt(String station) => 'Seuraavat junat · $station';
   static const atStationNow = 'asemalla';
   static const noTrainComing = 'Ei tulossa';
+  static const hideNextTrains = 'Piilota seuraavat junat';
+  static const showNextTrains = 'Näytä seuraavat junat';
   static String arrivalsAt(String station) => 'Saapuvat junat · $station';
   static const arrivalsHint = 'Arvio junien sijainnista ja aikataulun ajoajoista.';
   static const noArrivals = 'Asemalle ei ole juuri nyt tulossa junia.';
