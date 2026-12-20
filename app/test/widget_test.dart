@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:metrotutka/api.dart';
 import 'package:metrotutka/main.dart';
 import 'package:metrotutka/models.dart';
 import 'package:metrotutka/position.dart';
@@ -32,6 +33,56 @@ Train train({required String route, required String headsign, required (double, 
 }
 
 void main() {
+  testWidgets('arrivals list shows a page per column, then loads more to the end of the day', (tester) async {
+    final start = DateTime.now().toUtc().add(const Duration(minutes: 5));
+    final timetable = DayTimetable.fromJson({
+      'day': 'x',
+      'patterns': [
+        [
+          ['Itäkeskus', 0],
+          ['Kulosaari', 240],
+          ['Tapiola', 1500],
+        ],
+      ],
+      'trips': [
+        for (var i = 0; i < 10; i++)
+          {
+            'route': 'M2',
+            'direction': '2',
+            'headsign': 'Tapiola',
+            'start': 'S$i',
+            'departs': start.add(Duration(minutes: 5 * i)).toIso8601String(),
+            'pattern': 0,
+          },
+      ],
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ArrivalsSheet(
+            controller: ScrollController(),
+            station: 'Kulosaari',
+            timetable: timetable,
+            api: Api(),
+            stream: const Stream.empty(),
+            initial: Snapshot(DateTime.now(), const []),
+          ),
+        ),
+      ),
+    );
+    expect(find.text(S.arrivalsAt('Kulosaari')), findsOneWidget);
+    expect(find.text(S.scheduled), findsNWidgets(ArrivalsSheet.page));
+    expect(find.text(S.showMore(10 - ArrivalsSheet.page)), findsOneWidget);
+    await tester.ensureVisible(find.text(S.showMore(10 - ArrivalsSheet.page)));
+    await tester.pump();
+    await tester.tap(find.text(S.showMore(10 - ArrivalsSheet.page)));
+    await tester.pump();
+    expect(find.text(S.scheduled), findsNWidgets(10));
+    await tester.ensureVisible(find.text(S.endOfDay));
+    expect(find.text(S.endOfDay), findsOneWidget);
+    expect(find.text(S.noTrainComing), findsOneWidget); // nothing eastbound
+  });
+
   test('timetable fills arrivals for trips not running yet, until the end of the day', () {
     final now = DateTime.utc(2026, 12, 20, 15, 8);
     final timetable = DayTimetable.fromJson({

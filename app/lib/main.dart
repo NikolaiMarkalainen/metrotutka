@@ -223,6 +223,7 @@ class _HomePageState extends State<HomePage> {
                               nearest: location.nearest?.station,
                               westTo: westTo,
                               eastTo: eastTo,
+                              timetable: timetable,
                               onDestination: (west, to) => setState(() => west ? westTo = to : eastTo = to),
                             )
                           : TrainList(snapshot: data, api: api, stream: stream, query: search.text.trim()),
@@ -472,7 +473,8 @@ class NextTrainsBar extends StatelessWidget {
 }
 
 /// All trains on their way to [station], updating live: westbound in the left
-/// column, eastbound in the right, each soonest first.
+/// column, eastbound in the right, each soonest first. Live trains, then
+/// timetable trips to the end of the day, a few at a time ("Näytä lisää").
 void showArrivals(
   BuildContext context, {
   required String station,
@@ -491,91 +493,155 @@ void showArrivals(
       expand: false,
       initialChildSize: 0.6,
       maxChildSize: 0.95,
-      builder: (context, controller) => StreamBuilder<Snapshot>(
+      builder: (context, controller) => ArrivalsSheet(
+        controller: controller,
+        station: station,
+        westTo: westTo,
+        eastTo: eastTo,
+        timetable: timetable,
+        api: api,
         stream: stream,
-        initialData: initial,
-        builder: (context, snap) {
-          final now = DateTime.now();
-          final all = arrivalsAt(
-            snap.data!.trains,
-            station,
-            now: now,
-            westTo: westTo,
-            eastTo: eastTo,
-            timetable: timetable,
-          );
-          final text = Theme.of(context).textTheme;
-
-          Widget column(bool west) {
-            final list = all.where((a) => a.westbound == west).toList();
-            return Expanded(
-              child: LaneCell(
-                west: west,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
-                      child: Row(
-                        children: [
-                          DirectionIcon(west: west, size: 20),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(west ? S.westbound : S.eastbound, style: text.labelLarge),
-                                Text(switch (west ? westTo : eastTo) {
-                                  final to? => S.onlyTo(to),
-                                  null => west ? S.westboundEnds : S.eastboundEnds,
-                                }, style: text.bodySmall),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (list.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Text(S.noTrainComing, style: text.bodyMedium),
-                      ),
-                    for (final a in list)
-                      ArrivalCard(
-                        arrival: a,
-                        now: now,
-                        onTap: switch (a.train) {
-                          final t? => () => openDetail(context, t, api, stream),
-                          null => null,
-                        },
-                      ),
-                  ],
-                ),
-              ),
-            );
-          }
-
-          return ListView(
-            controller: controller,
-            padding: const EdgeInsets.only(bottom: 24),
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                child: Text(S.arrivalsAt(station), style: text.titleLarge),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: Text(S.arrivalsHint, style: text.bodySmall),
-              ),
-              IntrinsicHeight(
-                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [column(true), column(false)]),
-              ),
-            ],
-          );
-        },
+        initial: initial,
       ),
     ),
   );
+}
+
+class ArrivalsSheet extends StatefulWidget {
+  const ArrivalsSheet({
+    super.key,
+    required this.controller,
+    required this.station,
+    this.westTo,
+    this.eastTo,
+    this.timetable,
+    required this.api,
+    required this.stream,
+    required this.initial,
+  });
+  final ScrollController controller;
+  final String station;
+  final String? westTo, eastTo;
+  final DayTimetable? timetable;
+  final Api api;
+  final Stream<Snapshot> stream;
+  final Snapshot initial;
+
+  /// Trains shown per column at first, and added by each "Näytä lisää".
+  static const page = 6;
+
+  @override
+  State<ArrivalsSheet> createState() => _ArrivalsSheetState();
+}
+
+class _ArrivalsSheetState extends State<ArrivalsSheet> {
+  int westShown = ArrivalsSheet.page, eastShown = ArrivalsSheet.page;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<Snapshot>(
+      stream: widget.stream,
+      initialData: widget.initial,
+      builder: (context, snap) {
+        final now = DateTime.now();
+        final all = arrivalsAt(
+          snap.data!.trains,
+          widget.station,
+          now: now,
+          westTo: widget.westTo,
+          eastTo: widget.eastTo,
+          timetable: widget.timetable,
+        );
+        final text = Theme.of(context).textTheme;
+
+        Widget column(bool west) {
+          final list = all.where((a) => a.westbound == west).toList();
+          final shown = west ? westShown : eastShown;
+          final to = west ? widget.westTo : widget.eastTo;
+          return Expanded(
+            child: LaneCell(
+              west: west,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+                    child: Row(
+                      children: [
+                        DirectionIcon(west: west, size: 20),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(west ? S.westbound : S.eastbound, style: text.labelLarge),
+                              Text(
+                                to != null ? S.onlyTo(to) : (west ? S.westboundEnds : S.eastboundEnds),
+                                style: text.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (list.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text(S.noTrainComing, style: text.bodyMedium),
+                    ),
+                  for (final a in list.take(shown))
+                    ArrivalCard(
+                      arrival: a,
+                      now: now,
+                      onTap: switch (a.train) {
+                        final t? => () => openDetail(context, t, widget.api, widget.stream),
+                        null => null,
+                      },
+                    ),
+                  if (list.length > shown)
+                    TextButton.icon(
+                      icon: const Icon(Icons.expand_more),
+                      label: Text(S.showMore(list.length - shown)),
+                      onPressed: () => setState(() {
+                        if (west) {
+                          westShown += ArrivalsSheet.page;
+                        } else {
+                          eastShown += ArrivalsSheet.page;
+                        }
+                      }),
+                    )
+                  else if (list.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text(S.endOfDay, style: text.bodySmall, textAlign: TextAlign.center),
+                    ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return ListView(
+          controller: widget.controller,
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Text(S.arrivalsAt(widget.station), style: text.titleLarge),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Text(S.arrivalsHint, style: text.bodySmall),
+            ),
+            IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [column(true), column(false)]),
+            ),
+          ],
+        );
+      },
+    );
+  }
 }
 
 /// Shift badge for a live train; an "Aikataulu" tag for a timetable trip
@@ -776,7 +842,11 @@ class LineView extends StatefulWidget {
     this.westTo,
     this.eastTo,
     this.onDestination,
+    this.timetable,
   });
+
+  /// Today's timetable, for the station arrivals opened by tapping a station.
+  final DayTimetable? timetable;
   final Snapshot snapshot;
   final Api api;
   final Stream<Snapshot> stream;
@@ -866,6 +936,16 @@ class _LineViewState extends State<LineView> {
       last: last,
       onTap: (t) => openDetail(context, t, api, stream),
       chipKey: chipKey,
+      onStationTap: () => showArrivals(
+        context,
+        station: name,
+        westTo: widget.westTo,
+        eastTo: widget.eastTo,
+        timetable: widget.timetable,
+        api: api,
+        stream: stream,
+        initial: widget.snapshot,
+      ),
     );
 
     // Trains between two adjacent stations, drawn on the line between their rows.
@@ -976,7 +1056,11 @@ class StationRow extends StatelessWidget {
     this.last = false,
     this.chipKey,
     this.isNearest = false,
+    this.onStationTap,
   });
+
+  /// Tapping the station's name or dot: shows the trains arriving there.
+  final VoidCallback? onStationTap;
   final String name;
 
   /// The station nearest to the user.
@@ -993,43 +1077,54 @@ class StationRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            width: railWidth,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Positioned(
-                  top: first ? 20 : 0,
-                  bottom: last ? 20 : 0,
-                  child: Container(width: 4, color: metroOrange),
-                ),
-                if (isNearest)
-                  Icon(Icons.person_pin_circle, size: 26, color: Theme.of(context).colorScheme.primary)
-                else
-                  Container(
-                    width: 12,
-                    height: 12,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surface,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: metroOrange, width: 3),
+          InkWell(
+            onTap: onStationTap,
+            child: Tooltip(
+              message: S.stationArrivals(name),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: railWidth,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Positioned(
+                          top: first ? 20 : 0,
+                          bottom: last ? 20 : 0,
+                          child: Container(width: 4, color: metroOrange),
+                        ),
+                        if (isNearest)
+                          Icon(Icons.person_pin_circle, size: 26, color: Theme.of(context).colorScheme.primary)
+                        else
+                          Container(
+                            width: 12,
+                            height: 12,
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).colorScheme.surface,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: metroOrange, width: 3),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-              ],
-            ),
-          ),
-          SizedBox(
-            width: stationNameWidth,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  name,
-                  style: isNearest
-                      ? TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)
-                      : null,
-                ),
+                  SizedBox(
+                    width: stationNameWidth,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          name,
+                          style: isNearest
+                              ? TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)
+                              : null,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
