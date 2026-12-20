@@ -70,6 +70,12 @@ abstract final class S {
   static String ago(String d) => '$d sitten';
 
   // Train detail
+  static const trainLayoutTitle = 'JUNAN KOKOONPANO';
+  static const firstCar = 'Ensimmäinen vaunu';
+  static String travelTowards(String to) => 'Määränpää: $to';
+  static String unitNumber(int n) => 'Yksikkö $n';
+  static const unitOrderUnknown = 'Yksiköiden järjestys ei ole vielä tiedossa.';
+  static const firstCarLabel = 'Ensimmäinen vaunu';
   static String shiftTitle(int shift) => 'Vuoronumero $shift';
   static String trainTitle(String id) => 'Juna $id';
   static const notInFeed = 'Juna ei ole enää reaaliaikaisessa tilannekuvassa.';
