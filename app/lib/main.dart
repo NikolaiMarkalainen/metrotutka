@@ -12,10 +12,11 @@ void main() => runApp(const MetrotutkaApp());
 
 const metroOrange = Color(0xFFFF6319);
 
+/// Model colours: clearly different hues, none close to the orange line colour.
 Color modelColor(String model) => switch (model) {
-      'M100' => const Color(0xFF878787),
-      'M200' => const Color(0xFF1D9E75),
-      'M300' => const Color(0xFF7F77DD),
+      'M100' => const Color(0xFF1E5BD8), // blue
+      'M200' => const Color(0xFF13A538), // green
+      'M300' => const Color(0xFFB0179E), // magenta
       _ => Colors.black54,
     };
 
@@ -275,6 +276,14 @@ class ShiftBadge extends StatelessWidget {
   }
 }
 
+/// List header: where the train is now and the next station it is heading to.
+String locationAndNext(Train t) {
+  final p = t.position;
+  if (p == null) return S.unknown;
+  final here = p.atStation ?? p.from!;
+  return p.to == null ? here : S.betweenStations(here, p.to!);
+}
+
 String locationText(Train t) {
   final p = t.position;
   if (p == null) return S.unknown;
@@ -349,9 +358,8 @@ class _TrainListState extends State<TrainList> {
             final t = trains[i];
             return ListTile(
               leading: SizedBox(width: 56, child: Align(alignment: Alignment.centerLeft, child: ShiftBadge(train: t, fontSize: 15))),
-              title: Text(t.unitsLabel),
-              subtitle: Text('${t.model} · ${t.route} → ${t.headsign} · ${locationText(t)}'),
-              trailing: Text(t.lastSeen == null ? '' : ago(t.lastSeen!)),
+              title: Text(locationAndNext(t)),
+              subtitle: Text('${t.model} ${S.heading(t.headsign)}'),
               onTap: () => openDetail(context, t, widget.api, widget.stream),
             );
           },

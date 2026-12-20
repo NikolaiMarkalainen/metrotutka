@@ -10,21 +10,23 @@ const atStationMeters = 250.0;
 /// Where a train is along its line, worked out from its coordinates only
 /// (the feed's next-stop field is not used).
 class TrackPosition {
-  const TrackPosition.at(String station)
+  const TrackPosition.at(String station, {String? next})
       : atStation = station,
         from = null,
-        to = null;
+        to = next;
   const TrackPosition.between(String this.from, String this.to) : atStation = null;
 
   /// Set when the train is at (or beyond the end of the line past) a station.
   final String? atStation;
 
-  /// Set when between stations, in the train's travel direction.
+  /// Between stations: the station behind the train. Null when at a station.
   final String? from;
+
+  /// The next station in the travel direction. Null only at the end of the line.
   final String? to;
 
-  /// The station the train is at, or the one it is heading to.
-  String get nextStation => atStation ?? to!;
+  /// The next station, or the current one at the end of the line.
+  String get nextStation => to ?? atStation!;
 
   /// Key for the gap between two adjacent stations, independent of travel
   /// direction: the stations in eastbound order joined by '|'.
@@ -72,11 +74,16 @@ TrackPosition? locate({required String route, required double? lat, required dou
     }
   }
 
+  TrackPosition at(int k) {
+    final n = eastbound ? k + 1 : k - 1;
+    return TrackPosition.at(stations[k], next: n >= 0 && n < stations.length ? stations[n] : null);
+  }
+
   final a = stations[bestI], b = stations[bestI + 1];
   final segLen = _dist(xy(a), xy(b));
   final toA = bestT * segLen, toB = (1 - bestT) * segLen;
-  if (bestT <= 0 || toA <= atStationMeters) return TrackPosition.at(a);
-  if (bestT >= 1 || toB <= atStationMeters) return TrackPosition.at(b);
+  if (bestT <= 0 || toA <= atStationMeters) return at(bestI);
+  if (bestT >= 1 || toB <= atStationMeters) return at(bestI + 1);
   return eastbound ? TrackPosition.between(a, b) : TrackPosition.between(b, a);
 }
 

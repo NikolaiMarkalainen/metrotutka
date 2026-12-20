@@ -19,6 +19,7 @@ abstract final class S {
   static const filterAll = 'Kaikki';
   static String atStation(String name) => 'asemalla $name';
   static String betweenStations(String from, String to) => '$from → $to';
+  static String heading(String to) => '→ $to';
 
   // Time
   static String secondsShort(int s) => '$s s';

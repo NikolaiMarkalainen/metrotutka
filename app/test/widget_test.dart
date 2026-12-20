@@ -37,6 +37,14 @@ void main() {
     expect(t.shortLabel, 'L9');
     expect(t.westbound, isTrue);
     expect(t.position!.atStation, 'Rautatientori');
+    expect(t.position!.to, 'Kamppi');
+  });
+
+  test('at a terminus there is no next station', () {
+    final p = train(route: 'M1', headsign: 'Vuosaari', at: stationCoords['Vuosaari']!).position!;
+    expect(p.atStation, 'Vuosaari');
+    expect(p.to, isNull);
+    expect(p.nextStation, 'Vuosaari');
   });
 
   test('between stations, next station follows travel direction', () {
