@@ -98,7 +98,6 @@ class _HomePageState extends State<HomePage> {
   final search = TextEditingController();
 
   /// Bumped to ask the line view to scroll to the nearest station.
-  int jumpToNearest = 0;
 
   @override
   void initState() {
@@ -153,14 +152,8 @@ class _HomePageState extends State<HomePage> {
                   children: [
                     ShiftSearchField(controller: search, onChanged: () => setState(() {})),
                     if (data.alerts.isNotEmpty) AlertBanner(alerts: data.alerts),
-                    if (location.enabled)
-                      LocationBanner(
-                        location: location,
-                        onTap: () => setState(() {
-                          tab = 0;
-                          jumpToNearest++;
-                        }),
-                      ),
+                    if (location.enabled && LocationProblem.textFor(location.status) != null)
+                      LocationProblem(status: location.status),
                     Expanded(
                       child: tab == 0
                           ? LineView(
@@ -169,7 +162,6 @@ class _HomePageState extends State<HomePage> {
                               stream: stream,
                               query: search.text.trim(),
                               nearest: location.nearest?.station,
-                              jumpToNearest: jumpToNearest,
                             )
                           : TrainList(snapshot: data, api: api, stream: stream, query: search.text.trim()),
                     ),
@@ -245,46 +237,37 @@ class ShiftNotFound extends StatelessWidget {
 }
 
 /// Status of the user's own location: the nearest station, or why there is none.
-class LocationBanner extends StatelessWidget {
-  const LocationBanner({super.key, required this.location, required this.onTap});
-  final UserLocation location;
-  final VoidCallback onTap;
+/// Shown only when location is switched on but cannot be used. When it works,
+/// the nearest station is just highlighted on the line view.
+class LocationProblem extends StatelessWidget {
+  const LocationProblem({super.key, required this.status});
+  final LocationStatus status;
+
+  static String? textFor(LocationStatus status) => switch (status) {
+    LocationStatus.denied => S.locationDenied,
+    LocationStatus.serviceOff => S.locationServiceOff,
+    LocationStatus.failed => S.locationFailed,
+    _ => null,
+  };
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final n = location.nearest;
-    final text = switch (location.status) {
-      LocationStatus.on when n != null => S.nearestStation(n.station, S.distance(n.meters)),
-      LocationStatus.denied => S.locationDenied,
-      LocationStatus.serviceOff => S.locationServiceOff,
-      LocationStatus.failed => S.locationFailed,
-      _ => S.locating,
-    };
-    final ok = location.status == LocationStatus.on && n != null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
       child: Material(
-        color: ok ? scheme.primaryContainer : scheme.surfaceContainerHigh,
+        color: scheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: ok ? onTap : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
-              children: [
-                Icon(
-                  ok ? Icons.person_pin_circle : Icons.location_searching,
-                  size: 20,
-                  color: ok ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(text, style: TextStyle(color: ok ? scheme.onPrimaryContainer : scheme.onSurfaceVariant)),
-                ),
-              ],
-            ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Icon(Icons.location_disabled, size: 20, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(textFor(status)!, style: TextStyle(color: scheme.onSurfaceVariant)),
+              ),
+            ],
           ),
         ),
       ),
@@ -397,7 +380,6 @@ class LineView extends StatefulWidget {
     required this.stream,
     this.query = '',
     this.nearest,
-    this.jumpToNearest = 0,
   });
   final Snapshot snapshot;
   final Api api;
@@ -408,9 +390,6 @@ class LineView extends StatefulWidget {
 
   /// The station nearest to the user, marked on the line. Null when location is off.
   final String? nearest;
-
-  /// Changes when the user asks to see their nearest station.
-  final int jumpToNearest;
 
   @override
   State<LineView> createState() => _LineViewState();
@@ -424,9 +403,8 @@ class _LineViewState extends State<LineView> {
 
   final nearestKey = GlobalKey();
 
-  /// Scroll to the nearest station when it first becomes known, and when asked again.
+  /// Scroll to the nearest station when it first becomes known.
   String? shownNearest;
-  int handledJump = 0;
 
   void _scrollTo(GlobalKey key) => WidgetsBinding.instance.addPostFrameCallback((_) {
     final ctx = key.currentContext;
@@ -441,9 +419,8 @@ class _LineViewState extends State<LineView> {
     final nearest = widget.nearest;
     if (nearest == null) {
       shownNearest = null;
-    } else if (query.isEmpty && (shownNearest == null || handledJump != widget.jumpToNearest)) {
+    } else if (query.isEmpty && shownNearest == null) {
       shownNearest = nearest;
-      handledJump = widget.jumpToNearest;
       _scrollTo(nearestKey);
     }
     final matches = searchShift(widget.snapshot.trains, query);

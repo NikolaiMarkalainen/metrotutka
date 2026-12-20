@@ -58,18 +58,9 @@ abstract final class S {
   // Own location (nearest station)
   static const showLocation = 'Näytä lähin asemani';
   static const hideLocation = 'Piilota sijaintini';
-  static const locating = 'Haetaan sijaintia…';
   static const locationDenied = 'Sijaintilupaa ei annettu. Voit sallia sen puhelimen asetuksista.';
   static const locationServiceOff = 'Sijaintipalvelu on pois päältä.';
   static const locationFailed = 'Sijaintia ei saatu.';
-  static const nearestStationTitle = 'Lähin asema';
-  static String nearestStation(String name, String distance) => 'Lähin asema: $name · $distance';
-
-  /// Distance with a Finnish decimal comma: "350 m", "1,2 km".
-  static String distance(double meters) {
-    if (meters < 1000) return '${(meters / 10).round() * 10} m';
-    return '${(meters / 1000).toStringAsFixed(1).replaceAll('.', ',')} km';
-  }
 
   // Theme
   static const themeSystem = 'Teema: järjestelmän mukaan';

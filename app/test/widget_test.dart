@@ -109,11 +109,6 @@ void main() {
     expect(metersBetween(lat, lon, rLat, rLon), inInclusiveRange(500, 800));
   });
 
-  test('distance text uses Finnish decimal comma', () {
-    expect(S.distance(347), '350 m');
-    expect(S.distance(1240), '1,2 km');
-  });
-
   test('shift search: exact match first, then prefix matches, unknown shifts never match', () {
     final at = stationCoords['Kamppi']!;
     final trains = [
