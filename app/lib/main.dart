@@ -500,28 +500,46 @@ class TrainChip extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Top: shift, line and time to the next station.
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 ShiftBadge(train: train, fontSize: 11),
-                const SizedBox(width: 3),
-                Text(train.id, style: const TextStyle(fontSize: 11)),
+                const SizedBox(width: 4),
+                Text(train.route, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                if (train.secondsToNext(DateTime.now()) case final secs?) ...[
+                  const SizedBox(width: 5),
+                  // Shrinks a little rather than overflowing a narrow lane.
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        S.eta(secs),
+                        style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
-            // Direction arrow on every chip, so it reads even when the lane header is off screen.
+            // Bottom: direction arrow and destination, so the chip reads without the lane header.
+            // Unit numbers are left to the detail screen.
             Padding(
               padding: const EdgeInsets.only(left: 1, top: 2),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   DirectionIcon(west: train.westbound, size: 14),
-                  if (train.secondsToNext(DateTime.now()) case final secs?) ...[
-                    const SizedBox(width: 4),
-                    Text(
-                      S.eta(secs),
-                      style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      train.headsign,
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
                     ),
-                  ],
+                  ),
                 ],
               ),
             ),

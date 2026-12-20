@@ -203,7 +203,7 @@ The snapshot carries no next-stop field. The app works out the station itself (s
 - Segment run times come from GTFS. Metro times there are whole minutes, so most raw segment means are exactly 120 s. Each value is therefore the average of the raw mean over all metro trips and a distance fit over all segments (about 56 s + 45 s/km, spread around the fit about 15 s). See `tools/gen_stations.py`.
 - Accuracy has not been checked against observed arrivals yet. Do that with a longer live capture before relying on it.
 
-**Direction**: the line view has two lanes next to the stations, **Länteen** (↑ Kivenlahti · Tapiola) on the left and **Itään** (↓ Vuosaari · Mellunmäki) on the right, each with its own tint. Each train sits in its direction's lane. The lane header stays pinned at the top while the line scrolls, and every train chip also carries its own ↑/↓ arrow, so the direction reads even without the header. The list shows a direction arrow and the time to the next station on every row.
+**Direction**: the line view has two lanes next to the stations, **Länteen** (↑ Kivenlahti · Tapiola) on the left and **Itään** (↓ Vuosaari · Mellunmäki) on the right, each with its own tint. Each train sits in its direction's lane. The lane header stays pinned at the top while the line scrolls, and every train chip carries its own ↑/↓ arrow and destination, so the direction reads even without the header. A chip shows the shift, the line (M1/M2), the time to the next station and the destination. Unit numbers are left to the detail screen. The list shows a direction arrow and the time to the next station on every row.
 
 Screens in the MVP:
 
