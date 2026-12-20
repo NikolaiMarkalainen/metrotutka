@@ -33,6 +33,7 @@ Do not build these until the MVP works:
 - History ("which units ran shift 32 today")
 - Depot and out-of-service view
 - Home-screen widgets
+- Train make-up drawing (cars and units in order, which car is first). Tried and removed on 2026-12-20 until the car logic is clear. M300 cars are A–D, with A at the west end; M100/M200 car numbering is not in the feed. See "No car-level data" and "Which unit is in front".
 - Other modes (trams, trains, buses)
 
 ## Data sources
@@ -213,9 +214,7 @@ Screens in the MVP:
 
 1. **Live line view**: a schematic line from Kivenlahti to Itäkeskus, branching to Vuosaari and Mellunmäki, with a westbound and an eastbound lane. Trains are shown at their station, or between two stations, in their direction's lane, with the time to the next station. Each train's label is a pill in its model's colour (M100 slate, M200 teal, M300 violet) holding the shift number, for example `9`, or `?` until it is reported. A shift search, shared with the train list, narrows the line to the matching trains and scrolls to the best match.
 2. **Train list**: every train in service, searchable by shift number (the same search box as the line view) (vuoronumero: exact match first, then numbers that start with what was typed; a train with no reported shift cannot be found) and filterable by model. The row header shows the current station → next station, the subtitle shows the model → destination, and the right side shows a direction arrow and the time to the next station.
-3. **Train detail**: units, model, vuoronumero, direction, location, next station, time to the next station, speed, trip start and last seen. It also has a black-on-white line drawing of the train ("Junan kokoonpano"), always with the west end (Kivenlahti/Tapiola) on the left: an arrow and the destination for the direction of travel, the cars, the front car marked "Ensimmäinen vaunu", and a bracket for each unit with its number.
-   - **M300**: one 4-car unit with cars A–D, and A always at the west end. So A is the first car towards Kivenlahti/Tapiola and D the first car towards Vuosaari/Mellunmäki (rule given by the user). The detail screen also shows the first car's letter.
-   - **M100/M200**: two 2-car units. Their cars follow different numbering that the feed does not reveal, so the drawing shows only the unit numbers, no car letters. Until the unit order is worked out (see "Which unit is in front"), the drawing says the order is not yet known.
+3. **Train detail**: units, model, vuoronumero, direction, location, next station, time to the next station, speed, trip start and last seen.
 
 **Own location (opt-in)**: a location button in the app bar asks for location permission only when tapped. With permission, the app finds the station nearest to the user (straight-line distance to each station's coordinates), shows "Lähin asema: X · 300 m" under the search box, and marks that station on the line with a pin. On first fix the line scrolls there; tapping the banner scrolls there again. The coordinates stay on the device: they are never sent to the backend or anywhere else. The choice is remembered, and the app never asks for permission again on its own. If permission is denied or location is off, the banner says so in Finnish.
 

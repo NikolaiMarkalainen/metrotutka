@@ -10,7 +10,6 @@ import 'models.dart';
 import 'position.dart';
 import 'stations.g.dart';
 import 'strings.dart';
-import 'train_diagram.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -935,13 +934,9 @@ class TrainDetail extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
-              TrainDiagram(train: t),
-              const SizedBox(height: 8),
               if (live == null) const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text(S.notInFeed)),
               row(S.shiftNumber, t.shift?.toString() ?? S.shiftNotReported),
               row(S.direction, '${t.westbound ? S.westbound : S.eastbound} · ${t.headsign}'),
-              if (frontCar(t) case final car?) row(S.firstCarLabel, car),
               row(S.location, locationText(t)),
               row(S.nextStationLabel, t.position?.nextStation ?? S.unknown),
               row(S.etaLabel, switch (t.secondsToNext(DateTime.now())) {

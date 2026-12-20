@@ -7,8 +7,6 @@ import 'package:metrotutka/models.dart';
 import 'package:metrotutka/position.dart';
 import 'package:metrotutka/stations.g.dart';
 import 'package:metrotutka/strings.dart';
-import 'package:metrotutka/train_diagram.dart';
-import 'package:material_ui/material_ui.dart';
 
 Train train({required String route, required String headsign, required (double, double) at, int? shift = 9}) =>
     Train.fromJson({
@@ -32,45 +30,6 @@ Train train({required String route, required String headsign, required (double, 
 }
 
 void main() {
-  test('M300 car letters: A at the west end, so A leads westbound and D eastbound', () {
-    final at = stationCoords['Kamppi']!;
-    Train m300(String headsign) {
-      final t = train(route: 'M1', headsign: headsign, at: at);
-      return Train(
-        units: [309],
-        model: 'M300',
-        route: t.route,
-        direction: t.direction,
-        headsign: headsign,
-        start: t.start,
-        lat: t.lat,
-        lon: t.lon,
-        lastSeen: t.lastSeen,
-      );
-    }
-
-    expect(carLettersWestToEast(m300('Kivenlahti')), ['A', 'B', 'C', 'D']);
-    expect(frontCar(m300('Kivenlahti')), 'A');
-    expect(frontCar(m300('Vuosaari')), 'D');
-  });
-
-  test('M100 and M200 have no car letters: the feed only gives unit numbers', () {
-    final t = train(route: 'M1', headsign: 'Kivenlahti', at: stationCoords['Kamppi']!); // M100 117+119
-    expect(carLettersWestToEast(t), [null, null, null, null]);
-    expect(frontCar(t), isNull);
-  });
-
-  testWidgets('train diagram draws without errors', (WidgetTester tester) async {
-    final t = train(route: 'M2', headsign: 'Mellunmäki', at: stationCoords['Kamppi']!);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: TrainDiagram(train: t)),
-      ),
-    );
-    expect(find.text(S.trainLayoutTitle), findsOneWidget);
-    expect(find.text(S.unitOrderUnknown), findsOneWidget);
-  });
-
   test('nearest station to a point', () {
     final (lat, lon) = stationCoords['Kamppi']!;
     final at = nearestStation(lat, lon);
