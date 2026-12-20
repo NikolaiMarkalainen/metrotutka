@@ -1,4 +1,4 @@
-import 'stations.g.dart';
+import 'position.dart';
 
 class Train {
   Train({
@@ -14,7 +14,6 @@ class Train {
     this.lat,
     this.lon,
     this.speed,
-    this.nextStopId,
     this.lastSeen,
   });
 
@@ -30,7 +29,6 @@ class Train {
   final double? lat;
   final double? lon;
   final double? speed;
-  final String? nextStopId;
   final DateTime? lastSeen;
 
   factory Train.fromJson(Map<String, dynamic> j) => Train(
@@ -46,7 +44,6 @@ class Train {
         lat: (j['lat'] as num?)?.toDouble(),
         lon: (j['lon'] as num?)?.toDouble(),
         speed: (j['speed'] as num?)?.toDouble(),
-        nextStopId: j['next_stop_id'] as String?,
         lastSeen: DateTime.tryParse(j['last_seen'] as String? ?? ''),
       );
 
@@ -55,7 +52,8 @@ class Train {
 
   String get unitsLabel => units.join(' + ');
 
-  String? get nextStation => nextStopId == null ? null : stopIdToStation[nextStopId];
+  /// Station, or gap between stations, worked out from the coordinates.
+  late final TrackPosition? position = locate(route: route, lat: lat, lon: lon, eastbound: !westbound);
 
   /// Heading west (towards Kivenlahti / Tapiola) is drawn as "up".
   bool get westbound => headsign == 'Kivenlahti' || headsign == 'Tapiola';

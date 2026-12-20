@@ -1,5 +1,7 @@
 //! Parsing of HSL high-frequency positioning (HFP) metro messages.
 //! See docs/CONCEPT.md for which fields are trustworthy for the metro.
+//! The feed's next-stop field is deliberately ignored: the app works out
+//! each train's station from its coordinates.
 
 use serde::Deserialize;
 
@@ -21,7 +23,6 @@ pub struct Vp {
     pub hdg: Option<i32>,
     pub oday: Option<String>,
     pub start: Option<String>,
-    pub stop: Option<serde_json::Value>,
     pub route: Option<String>,
     /// Undocumented for the metro; appears to be a per-day running number.
     /// Present in only ~1 in 5 messages.
@@ -41,7 +42,6 @@ pub struct Update {
     pub lon: Option<f64>,
     pub speed: Option<f64>,
     pub heading: Option<i32>,
-    pub next_stop: Option<String>,
     pub line: Option<u32>,
     pub tst: Option<String>,
 }
@@ -54,11 +54,6 @@ pub fn parse(topic: &str, payload: &[u8]) -> Option<Update> {
     // /hfp/v2/journey/ongoing/vp/metro/<oper>/<veh>/<route>/<dir>/<headsign>/...
     let headsign = topic.split('/').nth(11).unwrap_or("").to_string();
     let line = vp.line.as_ref().and_then(value_to_u32);
-    let next_stop = vp.stop.as_ref().and_then(|v| match v {
-        serde_json::Value::Null => None,
-        serde_json::Value::String(s) => Some(s.clone()),
-        other => Some(other.to_string()),
-    });
     Some(Update {
         veh: vp.veh,
         route: vp.desi.or(vp.route).unwrap_or_default(),
@@ -70,7 +65,6 @@ pub fn parse(topic: &str, payload: &[u8]) -> Option<Update> {
         lon: vp.long,
         speed: vp.spd,
         heading: vp.hdg,
-        next_stop,
         line,
         tst: vp.tst,
     })
@@ -107,7 +101,6 @@ mod tests {
         assert_eq!(u.route, "M1");
         assert_eq!(u.headsign, "Vuosaari");
         assert_eq!(u.line, Some(16));
-        assert_eq!(u.next_stop.as_deref(), Some("2214601"));
         assert_eq!(model_for(u.veh), "M200");
     }
 
@@ -116,6 +109,5 @@ mod tests {
         let payload = br#"{"VP":{"desi":"M2","dir":"2","veh":173,"oday":"2026-12-20","start":"16:17","stop":null,"route":"31M2"}}"#;
         let u = parse("/hfp/v2/journey/ongoing/vp/metro/0050/00173/31M2/2/Tapiola/16:17", payload).unwrap();
         assert_eq!(u.line, None);
-        assert_eq!(u.next_stop, None);
     }
 }

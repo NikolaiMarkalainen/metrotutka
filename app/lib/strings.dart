@@ -12,12 +12,13 @@ abstract final class S {
   // Line view
   static const towardsVuosaari = 'M1 → Vuosaari';
   static const towardsMellunmaki = 'M2 → Mellunmäki';
-  static const nextStopUnknownSection = 'Seuraavaa asemaa ei ilmoitettu';
-  static const legendHint = 'Junat näkyvät seuraavan asemansa kohdalla · ↑ länteen ↓ itään';
+  static const positionUnknownSection = 'Sijainti tuntematon';
+  static const legendHint = 'Junat näkyvät asemalla tai asemien välissä · ↑ länteen ↓ itään';
 
   // Train list
   static const filterAll = 'Kaikki';
-  static String nextStation(String name) => 'seuraava $name';
+  static String atStation(String name) => 'asemalla $name';
+  static String betweenStations(String from, String to) => '$from → $to';
 
   // Time
   static String secondsShort(int s) => '$s s';
@@ -33,6 +34,7 @@ abstract final class S {
   static const lineField = 'HFP-linjanumero';
   static const lineNotReported = 'ei vielä ilmoitettu';
   static const direction = 'Suunta';
+  static const location = 'Sijainti';
   static const nextStationLabel = 'Seuraava asema';
   static const unknown = 'tuntematon';
   static const speed = 'Nopeus';

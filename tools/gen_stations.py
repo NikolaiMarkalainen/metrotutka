@@ -3,8 +3,9 @@
 
 Usage: python3 tools/gen_stations.py ~/Downloads/hsl.zip
 
-Maps every metro platform stop_id to its station name and emits the
-stations in line order. The order is fixed here because the network
+Emits the metro stations in line order with their coordinates (the
+mean of each station's platform coordinates). The app uses these to work
+out each train's station from its position. The order is fixed here because the network
 rarely changes; the script fails loudly if a station is missing from GTFS.
 """
 import csv
@@ -30,9 +31,9 @@ def main(zip_path: str) -> None:
     with zipfile.ZipFile(zip_path) as z, z.open("stops.txt") as f:
         rows = list(csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")))
     platforms = [r for r in rows if r["vehicle_type"] == "1" and r["location_type"] == "0"]
-    by_name: dict[str, list[str]] = {}
+    by_name: dict[str, list[tuple[float, float]]] = {}
     for r in platforms:
-        by_name.setdefault(r["stop_name"], []).append(r["stop_id"])
+        by_name.setdefault(r["stop_name"], []).append((float(r["stop_lat"]), float(r["stop_lon"])))
 
     all_names = TRUNK + VUOSAARI + MELLUNMAKI
     missing = [n for n in all_names if n not in by_name]
@@ -49,15 +50,17 @@ def main(zip_path: str) -> None:
         f"const vuosaariBranch = {dart_list(VUOSAARI)};",
         f"const mellunmakiBranch = {dart_list(MELLUNMAKI)};",
         "",
-        "/// GTFS platform stop_id -> station name.",
-        "const stopIdToStation = <String, String>{",
+        "/// Station name -> (lat, lon): mean of its platform coordinates.",
+        "const stationCoords = <String, (double, double)>{",
     ]
     for name in all_names:
-        for sid in sorted(by_name[name]):
-            lines.append(f"  '{sid}': '{name}',")
+        pts = by_name[name]
+        lat = sum(p[0] for p in pts) / len(pts)
+        lon = sum(p[1] for p in pts) / len(pts)
+        lines.append(f"  '{name}': ({lat:.6f}, {lon:.6f}),")
     lines.append("};")
     OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"wrote {OUT} ({sum(len(by_name[n]) for n in all_names)} platforms)")
+    print(f"wrote {OUT} ({len(all_names)} stations)")
 
 
 if __name__ == "__main__":

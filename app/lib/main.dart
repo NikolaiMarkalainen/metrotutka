@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'models.dart';
+import 'position.dart';
 import 'stations.g.dart';
 import 'strings.dart';
 
@@ -104,10 +105,17 @@ class LineView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final byStation = <String, List<Train>>{};
+    final byGap = <String, List<Train>>{};
     final unknown = <Train>[];
     for (final t in snapshot.trains) {
-      final s = t.nextStation;
-      (s == null ? unknown : byStation.putIfAbsent(s, () => [])).add(t);
+      final p = t.position;
+      if (p == null) {
+        unknown.add(t);
+      } else if (p.atStation != null) {
+        byStation.putIfAbsent(p.atStation!, () => []).add(t);
+      } else {
+        byGap.putIfAbsent(p.gapKey!, () => []).add(t);
+      }
     }
 
     Widget section(String title) => Padding(
@@ -119,20 +127,30 @@ class LineView extends StatelessWidget {
         StationRow(name: name, trains: byStation[name] ?? const [], first: first, last: last,
             onTap: (t) => openDetail(context, t, api, stream));
 
+    // Trains between two adjacent stations, drawn on the line between their rows.
+    List<Widget> gap(String a, String b) {
+      final trains = byGap[gapKeyFor(a, b)];
+      if (trains == null) return const [];
+      return [GapRow(trains: trains, onTap: (t) => openDetail(context, t, api, stream))];
+    }
+
     return ListView(
       padding: const EdgeInsets.only(bottom: 24),
       children: [
         const Legend(),
-        for (var i = 0; i < trunkStations.length; i++)
+        for (var i = 0; i < trunkStations.length; i++) ...[
           station(trunkStations[i], first: i == 0),
-        section(S.towardsVuosaari),
-        for (var i = 0; i < vuosaariBranch.length; i++)
-          station(vuosaariBranch[i], last: i == vuosaariBranch.length - 1),
-        section(S.towardsMellunmaki),
-        for (var i = 0; i < mellunmakiBranch.length; i++)
-          station(mellunmakiBranch[i], last: i == mellunmakiBranch.length - 1),
+          if (i + 1 < trunkStations.length) ...gap(trunkStations[i], trunkStations[i + 1]),
+        ],
+        for (final (title, branch) in [(S.towardsVuosaari, vuosaariBranch), (S.towardsMellunmaki, mellunmakiBranch)]) ...[
+          section(title),
+          for (var i = 0; i < branch.length; i++) ...[
+            ...gap(i == 0 ? trunkStations.last : branch[i - 1], branch[i]),
+            station(branch[i], last: i == branch.length - 1),
+          ],
+        ],
         if (unknown.isNotEmpty) ...[
-          section(S.nextStopUnknownSection),
+          section(S.positionUnknownSection),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Wrap(spacing: 6, runSpacing: 6, children: [
@@ -217,6 +235,52 @@ class StationRow extends StatelessWidget {
   }
 }
 
+class GapRow extends StatelessWidget {
+  const GapRow({super.key, required this.trains, required this.onTap});
+  final List<Train> trains;
+  final void Function(Train) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return IntrinsicHeight(
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(width: 40, child: Center(child: Container(width: 4, color: metroOrange))),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 4, 0, 4),
+            child: Wrap(spacing: 6, runSpacing: 4, children: [
+              for (final t in trains) TrainChip(train: t, onTap: () => onTap(t)),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// The shift label (or raw line value) on a pill in the train model's colour.
+class ShiftBadge extends StatelessWidget {
+  const ShiftBadge({super.key, required this.train, this.fontSize = 12});
+  final Train train;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: fontSize * 0.6, vertical: fontSize * 0.15),
+      decoration: BoxDecoration(color: modelColor(train.model), borderRadius: BorderRadius.circular(fontSize)),
+      child: Text(train.shortLabel,
+          style: TextStyle(color: Colors.white, fontSize: fontSize, fontWeight: FontWeight.w600)),
+    );
+  }
+}
+
+String locationText(Train t) {
+  final p = t.position;
+  if (p == null) return S.unknown;
+  return p.atStation != null ? S.atStation(p.atStation!) : S.betweenStations(p.from!, p.to!);
+}
+
 class TrainChip extends StatelessWidget {
   const TrainChip({super.key, required this.train, required this.onTap});
   final Train train;
@@ -229,14 +293,19 @@ class TrainChip extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        padding: const EdgeInsets.fromLTRB(6, 3, 8, 3),
         decoration: BoxDecoration(
           color: c.withValues(alpha: 0.15),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: c),
         ),
-        child: Text('${train.westbound ? '↑' : '↓'} ${train.shortLabel} · ${train.id}',
-            style: const TextStyle(fontSize: 12)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(train.westbound ? '↑' : '↓', style: const TextStyle(fontSize: 12)),
+          const SizedBox(width: 4),
+          ShiftBadge(train: train, fontSize: 11),
+          const SizedBox(width: 4),
+          Text(train.id, style: const TextStyle(fontSize: 12)),
+        ]),
       ),
     );
   }
@@ -279,10 +348,9 @@ class _TrainListState extends State<TrainList> {
           itemBuilder: (context, i) {
             final t = trains[i];
             return ListTile(
-              leading: CircleAvatar(backgroundColor: modelColor(t.model), radius: 8),
-              title: Text('${t.shortLabel} · ${t.unitsLabel}'),
-              subtitle: Text('${t.model} · ${t.route} → ${t.headsign}'
-                  '${t.nextStation != null ? ' · ${S.nextStation(t.nextStation!)}' : ''}'),
+              leading: SizedBox(width: 56, child: Align(alignment: Alignment.centerLeft, child: ShiftBadge(train: t, fontSize: 15))),
+              title: Text(t.unitsLabel),
+              subtitle: Text('${t.model} · ${t.route} → ${t.headsign} · ${locationText(t)}'),
               trailing: Text(t.lastSeen == null ? '' : ago(t.lastSeen!)),
               onTap: () => openDetail(context, t, widget.api, widget.stream),
             );
@@ -322,7 +390,13 @@ class TrainDetail extends StatelessWidget {
               ]),
             );
         return Scaffold(
-          appBar: AppBar(title: Text(t.shift != null ? S.shiftTitle(t.shift!) : S.trainTitle(t.id))),
+          appBar: AppBar(
+            title: Row(children: [
+              ShiftBadge(train: t, fontSize: 18),
+              const SizedBox(width: 12),
+              Text(t.shift != null ? S.shiftTitle(t.shift!) : S.trainTitle(t.id)),
+            ]),
+          ),
           body: ListView(padding: const EdgeInsets.all(16), children: [
             Card(
               child: Padding(
@@ -348,7 +422,8 @@ class TrainDetail extends StatelessWidget {
             row(S.shift, t.shift?.toString() ?? S.shiftNotMapped),
             row(S.lineField, t.line?.toString() ?? S.lineNotReported),
             row(S.direction, t.headsign),
-            row(S.nextStationLabel, t.nextStation ?? S.unknown),
+            row(S.location, locationText(t)),
+            row(S.nextStationLabel, t.position?.nextStation ?? S.unknown),
             row(S.speed, t.speed == null ? '–' : S.kmh((t.speed! * 3.6).round())),
             row(S.tripStart, t.start),
             row(S.dayType, t.dayType),

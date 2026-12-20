@@ -45,7 +45,6 @@ pub struct Train {
     pub lon: Option<f64>,
     pub speed: Option<f64>,
     pub heading: Option<i32>,
-    pub next_stop_id: Option<String>,
     pub last_seen: Option<String>,
 }
 
@@ -156,7 +155,6 @@ impl AppState {
                     lon: u.lon,
                     speed: u.speed,
                     heading: u.heading,
-                    next_stop_id: u.next_stop.clone(),
                     last_seen: u.tst.clone(),
                 }
             })

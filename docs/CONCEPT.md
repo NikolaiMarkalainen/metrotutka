@@ -64,10 +64,10 @@ These come from a 20-second live sample on Sunday 2026-12-20 at about 16:50 loca
 | `veh` | The real unit number painted on the car, for example 117, 217 or 309. | Yes. Values match the fleet number ranges. |
 | First digit of `veh` | Model: `1xx` = M100, `2xx` = M200, `3xx` = M300. | Yes, consistent with the sample |
 | `desi` / `route` | `M1` / `31M1` or `M2` / `31M2`. | Yes |
-| `dir` | `1` or `2`. HFP `1` = GTFS `0`, and HFP `2` = GTFS `1`. | Docs |
+| `dir` | `1` = eastbound (towards Vuosaari or Mellunmäki), `2` = westbound (towards Kivenlahti or Tapiola). HFP `1` = GTFS `0`, and HFP `2` = GTFS `1`. | Yes, live and GTFS |
 | `start` | Scheduled trip start, `HH:mm` local time. | Yes |
 | `lat`, `long`, `spd`, `hdg` | Position, speed (m/s) and heading. | Present |
-| `stop` | Next or current stop ID (GTFS `stop_id`). Sometimes `null`. | Yes |
+| `stop` | Next or current stop ID (GTFS `stop_id`). Sometimes `null`. **Not used:** the app works out each train's station from `lat`/`long` instead. | Yes |
 | `loc` | Always `MAN` in the sample. Positions are not raw GPS. | Yes |
 | `seq` | The docs say it numbers the units within a train. In practice it was **always 1**, so do not use it to pair units. | Yes, it is useless |
 | `line` | **Candidate shift or running number.** See below. | Partly |
@@ -94,6 +94,18 @@ Examples from the sample: `117+119` (line 9), `201+217` (line 16), `127+173` (li
 
 - File: `hsl.zip` from HSL. The user's copy is in `~/Downloads/hsl.zip`, feed version 2026-12-19, valid 2026-12-18 to 2027-02-15.
 - Metro routes: `31M1` (Kivenlahti – Vuosaari) and `31M2` (Tapiola – Mellunmäki).
+
+### Which line goes where (verified 2026-12-20)
+
+| Line | Westbound terminus | Eastbound terminus | Shared trunk |
+|---|---|---|---|
+| **M1** | Kivenlahti | Vuosaari (via Puotila, Rastila) | Tapiola – Itäkeskus |
+| **M2** | Tapiola | Mellunmäki (via Myllypuro, Kontula) | Tapiola – Itäkeskus |
+
+- Only M1 runs west of Tapiola (Urheilupuisto – Kivenlahti).
+- The lines split east of Itäkeskus.
+- GTFS: every one of the 15,733 metro trips has exactly these headsigns (M1: Vuosaari / Kivenlahti, M2: Mellunmäki / Tapiola), with no short-turns in the timetable.
+- Live feed: the 8-minute sample showed the same four combinations and nothing else.
 - `trips2.txt` has a `block_id` column. **It is empty for all 15,733 metro trips**, so GTFS gives no shift numbers for the metro. (Buses do have block IDs.)
 - Service IDs distinguish day types: `Ma`, `Ti`, `Ke`, `To`, `Pe`, `La`, `Su`, plus holiday variants such as `K20261225` and `UA`. A holiday timetable period runs from 2026-12-21 to 2027-01-05.
 - Use GTFS for station names, stop IDs and line geometry only.
@@ -180,7 +192,6 @@ Endpoints for the MVP:
       "shift": 32,
       "lat": 60.1745,
       "lon": 24.7823,
-      "next_stop_id": "2214601",
       "last_seen": "2026-12-20T14:50:01Z"
     }
   ]
@@ -189,18 +200,26 @@ Endpoints for the MVP:
 
 `shift` is `null` when the train has no mapping. `line` is `null` when the train has not reported it yet.
 
+The snapshot carries no next-stop field. The app works out the station itself (see below).
+
 ### App (Flutter)
 
 | Concern | Choice |
 |---|---|
 | Live connection | `web_socket_channel` |
-| State | `riverpod` |
-| Line diagram | `CustomPainter` |
-| Stations and geometry | Bundled asset generated from GTFS |
+| State | `StreamBuilder` (no state library yet) |
+| Line diagram | Plain widgets (station rows and gap rows) |
+| Stations and geometry | `lib/stations.g.dart`, generated from GTFS by `tools/gen_stations.py` (station order and coordinates) |
+
+**Station from position** (`app/lib/position.dart`): the train's coordinates are projected onto its route's station sequence (M1: Kivenlahti – Vuosaari, M2: Tapiola – Mellunmäki).
+
+- If the train is within 250 m of a station centre, it is **at** that station. In the live sample, stopped trains were within 130 m for 90% of messages and 223 m at worst.
+- Otherwise it is **between** the two adjacent stations, and its direction decides which one is next.
+- A test replays the recorded live sample to check this.
 
 Screens in the MVP:
 
-1. **Live line view**: a schematic line from Kivenlahti to Itäkeskus, branching to Vuosaari and Mellunmäki. Trains are drawn as dots coloured by model and labelled with the shift number (or the raw `line`).
+1. **Live line view**: a schematic line from Kivenlahti to Itäkeskus, branching to Vuosaari and Mellunmäki. Trains are shown at their station, or on the line between two stations. Each train's label is a pill in its model's colour holding the shift number (`#32`), or the raw `line` value (`L9`) until the shift is mapped.
 2. **Train list**: every train in service, filterable by model.
 3. **Train detail**: units, model, shift, `line`, route and direction, location, last seen, and a "tag this train" action.
 
