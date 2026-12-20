@@ -36,10 +36,6 @@ cd app && flutter run --dart-define=BACKEND_URL=http://192.168.1.10:8080
 | GET | `/health` | Liveness check |
 | GET | `/trains` | Current snapshot |
 | WS | `/live` | Snapshot pushed every 2 s |
-| GET | `/mappings` | Shift mapping table |
-| POST | `/mappings` | `{"day_type":"Su","line":9,"shift":32}` |
-
-Shift mappings are stored in `backend/data/shift_mappings.json`. Git ignores this file.
 
 ## Regenerate the station list
 

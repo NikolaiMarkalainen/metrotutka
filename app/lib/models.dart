@@ -8,8 +8,6 @@ class Train {
     required this.direction,
     required this.headsign,
     required this.start,
-    required this.dayType,
-    this.line,
     this.shift,
     this.lat,
     this.lon,
@@ -23,8 +21,7 @@ class Train {
   final String direction;
   final String headsign;
   final String start;
-  final String dayType;
-  final int? line;
+  /// Shift number (vuoronumero), from the HFP `line` field. Null until reported.
   final int? shift;
   final double? lat;
   final double? lon;
@@ -38,8 +35,6 @@ class Train {
         direction: j['direction'] as String,
         headsign: j['headsign'] as String,
         start: j['start'] as String,
-        dayType: j['day_type'] as String,
-        line: j['line'] as int?,
         shift: j['shift'] as int?,
         lat: (j['lat'] as num?)?.toDouble(),
         lon: (j['lon'] as num?)?.toDouble(),
@@ -58,12 +53,8 @@ class Train {
   /// Heading west (towards Kivenlahti / Tapiola) is drawn as "up".
   bool get westbound => headsign == 'Kivenlahti' || headsign == 'Tapiola';
 
-  /// Short label: the mapped shift if known, else the raw HFP line value.
-  String get shortLabel {
-    if (shift != null) return '#$shift';
-    if (line != null) return 'L$line';
-    return '?';
-  }
+  /// Short label: the shift number, or '?' until the feed has reported it.
+  String get shortLabel => shift?.toString() ?? '?';
 }
 
 class Snapshot {

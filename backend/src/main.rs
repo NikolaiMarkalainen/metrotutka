@@ -5,20 +5,19 @@
 mod hfp;
 mod state;
 
-use std::{env, net::SocketAddr, path::PathBuf, time::Duration};
+use std::{env, net::SocketAddr, time::Duration};
 
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         State,
     },
-    http::StatusCode,
     response::IntoResponse,
     routing::get,
     Json, Router,
 };
 use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS, Transport};
-use state::{AppState, Mapping};
+use state::AppState;
 
 const TOPIC: &str = "/hfp/v2/journey/ongoing/vp/metro/#";
 
@@ -29,19 +28,17 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let bind: SocketAddr = env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into()).parse()?;
-    let mappings_path = PathBuf::from(env::var("MAPPINGS_PATH").unwrap_or_else(|_| "data/shift_mappings.json".into()));
     let mqtt_host = env::var("HFP_HOST").unwrap_or_else(|_| "mqtt.hsl.fi".into());
     let mqtt_port: u16 = env::var("HFP_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8883);
 
-    let state = AppState::load(mappings_path).await;
+    let state = AppState::default();
     tokio::spawn(run_feed(state.clone(), mqtt_host, mqtt_port));
-    tokio::spawn(watch_line_field(state.clone()));
+    tokio::spawn(watch_shift_field(state.clone()));
 
     let app = Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/trains", get(get_trains))
         .route("/live", get(live))
-        .route("/mappings", get(get_mappings).post(post_mapping))
         .with_state(state);
 
     tracing::info!("listening on http://{bind}");
@@ -82,15 +79,15 @@ async fn run_feed(state: AppState, host: String, port: u16) {
     }
 }
 
-/// The `line` field is undocumented; warn loudly if HSL stops sending it.
-async fn watch_line_field(state: AppState) {
+/// The shift number comes from the undocumented `line` field; warn loudly if HSL stops sending it.
+async fn watch_shift_field(state: AppState) {
     let mut tick = tokio::time::interval(Duration::from_secs(60));
     loop {
         tick.tick().await;
-        let last = *state.last_line_seen.read().await;
+        let last = *state.last_shift_seen.read().await;
         match last {
             Some(t) if t.elapsed() > Duration::from_secs(600) => {
-                tracing::warn!("no `line` field seen for {} s — HSL may have changed the feed", t.elapsed().as_secs())
+                tracing::warn!("no shift number (`line` field) seen for {} s — HSL may have changed the feed", t.elapsed().as_secs())
             }
             _ => {}
         }
@@ -116,16 +113,5 @@ async fn push_snapshots(mut socket: WebSocket, state: AppState) {
         if socket.send(Message::Text(json.into())).await.is_err() {
             return;
         }
-    }
-}
-
-async fn get_mappings(State(state): State<AppState>) -> impl IntoResponse {
-    Json(state.mappings().await)
-}
-
-async fn post_mapping(State(state): State<AppState>, Json(m): Json<Mapping>) -> impl IntoResponse {
-    match state.set_mapping(m).await {
-        Ok(()) => (StatusCode::NO_CONTENT, String::new()),
-        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()),
     }
 }

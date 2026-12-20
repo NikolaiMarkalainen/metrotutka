@@ -20,10 +20,6 @@ GoogleService-Info.plist
 # Rust (backend)
 backend/target/
 
-# Backend runtime data (hand-collected shift mappings may be internal operational info; keep out of the repo)
-backend/data/*.json
-!backend/data/.gitkeep
-
 # Flutter / Dart (app)
 app/.dart_tool/
 app/.flutter-plugins

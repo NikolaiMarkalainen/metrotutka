@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -29,22 +28,6 @@ class Api {
         // Fall through to retry.
       }
       await Future<void>.delayed(const Duration(seconds: 3));
-    }
-  }
-
-  /// Store a (day type, line) -> shift mapping on the backend.
-  Future<void> tagShift({required String dayType, required int line, required int shift}) async {
-    final client = HttpClient();
-    try {
-      final req = await client.postUrl(base.replace(path: '/mappings'));
-      req.headers.contentType = ContentType.json;
-      req.write(jsonEncode({'day_type': dayType, 'line': line, 'shift': shift}));
-      final res = await req.close();
-      if (res.statusCode >= 300) {
-        throw Exception(await res.transform(utf8.decoder).join());
-      }
-    } finally {
-      client.close();
     }
   }
 }

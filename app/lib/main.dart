@@ -259,7 +259,7 @@ class GapRow extends StatelessWidget {
   }
 }
 
-/// The shift label (or raw line value) on a pill in the train model's colour.
+/// The shift number (vuoronumero) on a pill in the train model's colour.
 class ShiftBadge extends StatelessWidget {
   const ShiftBadge({super.key, required this.train, this.fontSize = 12});
   final Train train;
@@ -427,88 +427,16 @@ class TrainDetail extends StatelessWidget {
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: Text(S.notInFeed),
               ),
-            row(S.shift, t.shift?.toString() ?? S.shiftNotMapped),
-            row(S.lineField, t.line?.toString() ?? S.lineNotReported),
+            row(S.shiftNumber, t.shift?.toString() ?? S.shiftNotReported),
             row(S.direction, t.headsign),
             row(S.location, locationText(t)),
             row(S.nextStationLabel, t.position?.nextStation ?? S.unknown),
             row(S.speed, t.speed == null ? '–' : S.kmh((t.speed! * 3.6).round())),
             row(S.tripStart, t.start),
-            row(S.dayType, t.dayType),
             row(S.lastSeen, t.lastSeen == null ? '–' : S.ago(ago(t.lastSeen!))),
-            const SizedBox(height: 16),
-            FilledButton.tonalIcon(
-              icon: const Icon(Icons.edit),
-              label: const Text(S.tagShift),
-              onPressed: t.line == null
-                  ? null
-                  : () => showDialog<void>(context: context, builder: (_) => TagShiftDialog(train: t, api: api)),
-            ),
-            if (t.line == null)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text(S.tagNeedsLine),
-              ),
           ]),
         );
       },
-    );
-  }
-}
-
-class TagShiftDialog extends StatefulWidget {
-  const TagShiftDialog({super.key, required this.train, required this.api});
-  final Train train;
-  final Api api;
-
-  @override
-  State<TagShiftDialog> createState() => _TagShiftDialogState();
-}
-
-class _TagShiftDialogState extends State<TagShiftDialog> {
-  final controller = TextEditingController();
-  String? error;
-  bool saving = false;
-
-  Future<void> save() async {
-    final shift = int.tryParse(controller.text.trim());
-    if (shift == null || shift <= 0) {
-      setState(() => error = S.enterShiftNumber);
-      return;
-    }
-    setState(() => saving = true);
-    try {
-      await widget.api.tagShift(dayType: widget.train.dayType, line: widget.train.line!, shift: shift);
-      if (mounted) Navigator.of(context).pop();
-    } catch (e) {
-      setState(() {
-        saving = false;
-        error = S.saveFailed;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = widget.train;
-    return AlertDialog(
-      title: Text(S.tagDialogTitle(t.id)),
-      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(S.tagDialogBody(t.line!, t.dayType)),
-        const SizedBox(height: 12),
-        TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(labelText: S.shiftNumber, errorText: error),
-          onChanged: (_) => setState(() => error = null),
-          onSubmitted: (_) => save(),
-        ),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text(S.cancel)),
-        FilledButton(onPressed: saving ? null : save, child: const Text(S.save)),
-      ],
     );
   }
 }

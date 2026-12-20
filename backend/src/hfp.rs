@@ -24,8 +24,8 @@ pub struct Vp {
     pub oday: Option<String>,
     pub start: Option<String>,
     pub route: Option<String>,
-    /// Undocumented for the metro; appears to be a per-day running number.
-    /// Present in only ~1 in 5 messages.
+    /// For the metro this is the shift number (vuoronumero). HSL documents it
+    /// as internal. Present in only ~1 in 5 messages.
     pub line: Option<serde_json::Value>,
 }
 
@@ -42,7 +42,8 @@ pub struct Update {
     pub lon: Option<f64>,
     pub speed: Option<f64>,
     pub heading: Option<i32>,
-    pub line: Option<u32>,
+    /// Shift number (vuoronumero), from the HFP `line` field.
+    pub shift: Option<u32>,
     pub tst: Option<String>,
 }
 
@@ -53,7 +54,7 @@ pub fn parse(topic: &str, payload: &[u8]) -> Option<Update> {
     let vp = env.vp?;
     // /hfp/v2/journey/ongoing/vp/metro/<oper>/<veh>/<route>/<dir>/<headsign>/...
     let headsign = topic.split('/').nth(11).unwrap_or("").to_string();
-    let line = vp.line.as_ref().and_then(value_to_u32);
+    let shift = vp.line.as_ref().and_then(value_to_u32);
     Some(Update {
         veh: vp.veh,
         route: vp.desi.or(vp.route).unwrap_or_default(),
@@ -65,7 +66,7 @@ pub fn parse(topic: &str, payload: &[u8]) -> Option<Update> {
         lon: vp.long,
         speed: vp.spd,
         heading: vp.hdg,
-        line,
+        shift,
         tst: vp.tst,
     })
 }
@@ -100,14 +101,14 @@ mod tests {
         assert_eq!(u.veh, 217);
         assert_eq!(u.route, "M1");
         assert_eq!(u.headsign, "Vuosaari");
-        assert_eq!(u.line, Some(16));
+        assert_eq!(u.shift, Some(16));
         assert_eq!(model_for(u.veh), "M200");
     }
 
     #[test]
-    fn missing_line_is_none() {
+    fn missing_shift_is_none() {
         let payload = br#"{"VP":{"desi":"M2","dir":"2","veh":173,"oday":"2026-12-20","start":"16:17","stop":null,"route":"31M2"}}"#;
         let u = parse("/hfp/v2/journey/ongoing/vp/metro/0050/00173/31M2/2/Tapiola/16:17", payload).unwrap();
-        assert_eq!(u.line, None);
+        assert_eq!(u.shift, None);
     }
 }

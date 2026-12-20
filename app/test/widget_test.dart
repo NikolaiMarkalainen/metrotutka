@@ -7,7 +7,7 @@ import 'package:metrotutka/models.dart';
 import 'package:metrotutka/position.dart';
 import 'package:metrotutka/stations.g.dart';
 
-Train train({required String route, required String headsign, required (double, double) at, int? line = 9}) =>
+Train train({required String route, required String headsign, required (double, double) at, int? shift = 9}) =>
     Train.fromJson({
       'units': [117, 119],
       'model': 'M100',
@@ -15,9 +15,7 @@ Train train({required String route, required String headsign, required (double, 
       'direction': '2',
       'headsign': headsign,
       'start': '16:42',
-      'day_type': 'Su',
-      'line': line,
-      'shift': null,
+      'shift': shift,
       'lat': at.$1,
       'lon': at.$2,
       'speed': 12.0,
@@ -34,7 +32,7 @@ void main() {
   test('parses a backend train and labels it', () {
     final t = train(route: 'M1', headsign: 'Kivenlahti', at: stationCoords['Rautatientori']!);
     expect(t.id, '117+119');
-    expect(t.shortLabel, 'L9');
+    expect(t.shortLabel, '9');
     expect(t.westbound, isTrue);
     expect(t.position!.atStation, 'Rautatientori');
     expect(t.position!.to, 'Kamppi');
@@ -66,9 +64,10 @@ void main() {
   test('missing coordinates give no position', () {
     final t = Train.fromJson({
       'units': [302], 'model': 'M300', 'route': 'M1', 'direction': '1', 'headsign': 'Vuosaari',
-      'start': '16:32', 'day_type': 'Su',
+      'start': '16:32',
     });
     expect(t.position, isNull);
+    expect(t.shortLabel, '?');
   });
 
   test('stopped trains in the recorded live sample locate at a station', () {

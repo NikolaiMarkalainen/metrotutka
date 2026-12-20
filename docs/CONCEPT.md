@@ -1,12 +1,12 @@
 # Metrotutka: concept
 
-Status: concept, no code yet. Written 2026-12-20.
+Status: working prototype (Rust backend + Flutter app). Written 2026-12-20.
 
 Metrotutka is a mobile app (Android and iOS) that shows every Helsinki metro train in service right now, with:
 
 1. **Train model**: M100, M200 or M300.
 2. **Unit numbers**: for example `117+119` or `309`.
-3. **Shift number**: the running number the train is operating, for example "shift 32".
+3. **Shift number (vuoronumero)**: the HFP `line` field, for example `9`.
 4. **Location**: where the train is on the line.
 
 ## Language: Finnish only
@@ -70,7 +70,7 @@ These come from a 20-second live sample on Sunday 2026-12-20 at about 16:50 loca
 | `stop` | Next or current stop ID (GTFS `stop_id`). Sometimes `null`. **Not used:** the app works out each train's station from `lat`/`long` instead. | Yes |
 | `loc` | Always `MAN` in the sample. Positions are not raw GPS. | Yes |
 | `seq` | The docs say it numbers the units within a train. In practice it was **always 1**, so do not use it to pair units. | Yes, it is useless |
-| `line` | **Candidate shift or running number.** See below. | Partly |
+| `line` | **The shift number (vuoronumero).** See below. | Yes. Confirmed by the user on 2026-12-20 |
 | `jrn`, `dl`, `odo`, `drst` | Absent or null for the metro. | Yes |
 
 The metro sends **only `vp` (position) events**. It sends no arr, dep or door events, and no driver or block sign-in events (per the docs).
@@ -81,14 +81,15 @@ A train made of two units (M100 and M200 pairs) appears as **two vehicles**. The
 
 Examples from the sample: `117+119` (line 9), `201+217` (line 16), `127+173` (line 13). Every M300 in the sample appeared as a single `veh`.
 
-### The `line` field (the key to shift numbers)
+### The `line` field is the shift number (vuoronumero)
 
 - HSL's docs call `line` an "internal line descriptor, not meant to be useful for external use". **It is undocumented for the metro and could change without notice.**
 - In the sample it held values from 1 to 21.
 - Each value belonged to exactly one train.
 - Both units of a coupled train always had the same value.
 - **It appears in only about 22% of messages.** The backend must cache the last known `line` per vehicle.
-- The working hypothesis is that it is a per-day running number. It is **not yet known** whether it matches the official shift numbers that staff use. The user expects numbers such as 32, which were not in the sample.
+- **The user confirmed on 2026-12-20 that `line` is the shift number (vuoronumero).** It is shown in the app as-is, with no mapping or prefix: `9`, not `L9` or `#9`. The app shows `?` until the feed has reported it for a train.
+- It stays the same when a train turns around at the end of the line. This was seen three times out of three on 2026-12-20: 141+163 kept 15, 117+119 kept 9, and 129+157 kept 1. The capture is in `data/samples/hfp_metro_2026-12-20_1652-1700.txt`.
 
 ### 2. HSL GTFS static timetable
 
@@ -108,45 +109,22 @@ Examples from the sample: `117+119` (line 9), `201+217` (line 16), `127+173` (li
 - Live feed: the 8-minute sample showed the same four combinations and nothing else.
 - `trips2.txt` has a `block_id` column. **It is empty for all 15,733 metro trips**, so GTFS gives no shift numbers for the metro. (Buses do have block IDs.)
 - Service IDs distinguish day types: `Ma`, `Ti`, `Ke`, `To`, `Pe`, `La`, `Su`, plus holiday variants such as `K20261225` and `UA`. A holiday timetable period runs from 2026-12-21 to 2027-01-05.
-- Use GTFS for station names, stop IDs and line geometry only.
-
-## Getting shift numbers: the manual mapping plan
-
-There is no official public source of metro shift numbers. The plan is:
-
-1. The user sees a train and knows its real shift number, for example "units 117+119 are shift 32".
-2. The live data shows those units with `line = 9`.
-3. Store the mapping `(day_type, line) → shift`, for example `(Su, 9) → 32`.
-4. Once the table is complete, every train in the app gets a shift number.
-
-The app should provide a **"tag this train"** action: tap a train, enter the shift number, and the server stores the mapping.
-
-Things to verify while collecting mappings:
-
-- [~] `line` stays constant for a train through turnarounds at the end of the line. There is one positive example so far. A planned one-hour log was cut short at about 8 minutes (2026-12-20, 16:52–17:00, 15,442 messages, saved as `data/samples/hfp_metro_2026-12-20_1652-1700.txt`). In it, units 141+163 turned at Mellunmäki: their trip changed from M2 dir 1, start 16:16, to dir 2, start 16:57, and they kept `line` 15. No other train turned around during the capture. In that window, `line` values ranged from 1 to 21. When the backend ran at about 17:08, two more trains showed the same thing: 117+119 kept `line` 9 after reversing from Vuosaari-bound to Kivenlahti-bound, and 129+157 kept `line` 1 after reversing from Mellunmäki-bound to Tapiola-bound. That makes three for three. Still, confirm across a full day.
-- [ ] Mappings repeat week to week, so (Su, 9) means the same shift every Sunday.
-- [ ] Whether weekday, Saturday and Sunday need separate tables. This is likely.
-- [ ] Whether the holiday or new timetable periods renumber `line`.
-- [ ] Whether there is a simple rule from `line` to shift, such as an offset or ordering. If there is, most manual mapping becomes unnecessary.
-
-Until a train's `line` is mapped, show the raw `line` value as a fallback, labelled as such.
+- Use GTFS for station names and coordinates only.
 
 ## Architecture
 
 ```
 HSL HFP (MQTT) ──► Rust backend ──► Flutter app (Android + iOS)
                     • caches state per vehicle
-                    • remembers the last `line`
+                    • remembers the last shift number (`line`)
                     • groups units into trains
-                    • applies the shift table
                     • pushes a snapshot every 2–3 s
 ```
 
 A backend is used rather than connecting the app directly to the feed, for these reasons:
 
 - The metro feed is about 35 messages per second, which is too much data and battery for phones.
-- `line` arrives intermittently and needs a shared cache.
-- The shift table should be updatable without releasing a new app version.
+- The shift number (`line`) arrives intermittently and needs a shared cache.
 
 ### Backend (Rust)
 
@@ -156,28 +134,24 @@ A backend is used rather than connecting the app directly to the feed, for these
 | MQTT client | `rumqttc` (TLS) |
 | JSON | `serde`, `serde_json` |
 | HTTP and WebSocket | `axum` |
-| Storage (shift mappings) | `sqlx` + SQLite |
 | Logging | `tracing` |
 
 What the backend does:
 
 1. Subscribe to `/hfp/v2/journey/ongoing/vp/metro/#`.
-2. Keep `HashMap<veh, VehicleState>`, where `VehicleState` holds position, stop, route, dir, start, the last known `line` and `last_seen`.
+2. Keep `HashMap<veh, VehicleState>`, where `VehicleState` holds position, route, dir, start, the last known shift number (`line`) and `last_seen`.
 3. Drop vehicles that have not been seen for about 2 minutes.
 4. Group vehicles into trains by `(route, dir, start)`.
 5. Derive the model from `veh`.
-6. Look up the shift number with `(day_type(oday), line)`.
-7. Serve the snapshot.
-8. Log a warning if no message has carried `line` for N minutes, which would mean HSL has changed the field.
+6. Serve the snapshot.
+7. Log a warning if no message has carried `line` for N minutes, which would mean HSL has changed the field.
 
 Endpoints for the MVP:
 
 - `GET /trains`: current snapshot.
 - `WS /live`: snapshot pushed every 2–3 seconds.
-- `POST /mappings`: body `{ "day_type", "line", "shift" }`. Used by "tag this train".
-- `GET /mappings`: the current table.
 
-### Snapshot format (draft)
+### Snapshot format
 
 ```json
 {
@@ -187,18 +161,21 @@ Endpoints for the MVP:
       "units": [117, 119],
       "model": "M100",
       "route": "M1",
+      "direction": "1",
       "headsign": "Vuosaari",
-      "line": 9,
-      "shift": 32,
+      "start": "16:42",
+      "shift": 9,
       "lat": 60.1745,
       "lon": 24.7823,
+      "speed": 12.5,
+      "heading": 90,
       "last_seen": "2026-12-20T14:50:01Z"
     }
   ]
 }
 ```
 
-`shift` is `null` when the train has no mapping. `line` is `null` when the train has not reported it yet.
+`shift` is the HFP `line` value. It is `null` until the train has reported it.
 
 The snapshot carries no next-stop field. The app works out the station itself (see below).
 
@@ -219,14 +196,13 @@ The snapshot carries no next-stop field. The app works out the station itself (s
 
 Screens in the MVP:
 
-1. **Live line view**: a schematic line from Kivenlahti to Itäkeskus, branching to Vuosaari and Mellunmäki. Trains are shown at their station, or on the line between two stations. Each train's label is a pill in its model's colour holding the shift number (`#32`), or the raw `line` value (`L9`) until the shift is mapped.
-2. **Train list**: every train in service, filterable by model.
-3. **Train detail**: units, model, shift, `line`, route and direction, location, last seen, and a "tag this train" action.
+1. **Live line view**: a schematic line from Kivenlahti to Itäkeskus, branching to Vuosaari and Mellunmäki. Trains are shown at their station, or on the line between two stations. Each train's label is a pill in its model's colour (M100 blue, M200 green, M300 magenta) holding the shift number, for example `9`, or `?` until it is reported.
+2. **Train list**: every train in service, filterable by model. The row header shows the current station → next station, and the subtitle shows the model → destination.
+3. **Train detail**: units, model, vuoronumero, direction, location, next station, speed, trip start and last seen.
 
 ## Risks
 
-- `line` is undocumented and internal. HSL may change or remove it, and the app's core feature depends on it.
-- `line` may not equal the official shift numbers. The manual mapping is meant to cover this.
+- The shift number comes from `line`, which HSL documents as internal. HSL may change or remove it, and the app's core feature depends on it. The backend logs a warning when it stops arriving.
 - Licence: HSL open data is believed to be CC BY 4.0, so credit HSL in the app. Verify this before publishing.
 - Positions are `MAN` (manual or derived), not GPS. Treat them as approximate, and snap them to the line in the UI.
 
