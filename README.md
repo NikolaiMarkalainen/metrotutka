@@ -39,10 +39,14 @@ cd app && flutter run --dart-define=BACKEND_URL=http://192.168.1.10:8080
 | GET | `/trains` | Current snapshot |
 | WS | `/live` | Snapshot pushed every 2 s |
 
-## Regenerate the station list
+## Regenerate the station list and timetable
 
-Run this after a new HSL GTFS release:
+Run these after a new HSL GTFS release. The timetable is built into the backend, and delays only work while it covers today:
 
 ```bash
 python3 tools/gen_stations.py ~/Downloads/hsl.zip
+```
+
+```bash
+python3 tools/gen_schedule.py ~/Downloads/hsl.zip
 ```

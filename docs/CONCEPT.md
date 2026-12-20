@@ -68,6 +68,8 @@ These come from a 20-second live sample on Sunday 2026-12-20 at about 16:50 loca
 | `dir` | `1` = eastbound (towards Vuosaari or Mellunmäki), `2` = westbound (towards Kivenlahti or Tapiola). HFP `1` = GTFS `0`, and HFP `2` = GTFS `1`. | Yes, live and GTFS |
 | `start` | Scheduled trip start, `HH:mm` local time. | Yes |
 | `lat`, `long`, `spd`, `hdg` | Position, speed (m/s) and heading. | Present |
+| `spd` at stations | Rarely drops below 2 m/s at a station (only 22 of 125 visits went under 1.5 m/s), so it cannot detect a stop. Delays use the closest approach to the station instead. | Yes, sample of 2026-12-20 |
+| `start` + `oday` vs GTFS | Each live train's `(route, dir, start)` on that operating day matches exactly one GTFS trip (by its first departure time). | Yes, all 19 live trains on 2026-12-20 |
 | `stop` | Next or current stop ID (GTFS `stop_id`). Sometimes `null`. **Not used:** the app works out each train's station from `lat`/`long` instead. | Yes |
 | `loc` | Always `MAN` in the sample. Positions are not raw GPS. | Yes |
 | `seq` | The docs say it numbers the units within a train. In practice it was **always 1**, so do not use it to pair units. | Yes, it is useless |
@@ -81,7 +83,15 @@ The metro sends **only `vp` (position) events**. It sends no arr, dep or door ev
 - **HFP `dl` (delay)**: `null` in all 15,442 metro messages of the recorded sample, so HFP gives no delay for the metro.
 - **GTFS-RT trip updates** (`https://realtime.hsl.fi/realtime/trip-updates/v2/hsl`, public, no key): about 19 metro trips at a time, with arrival and departure times per stop. The `delay` field was `0` for every stop event, metro and bus alike, so it cannot be used as a delay. Whether the times are live predictions or just the timetable has not been checked.
 - **GTFS-RT service alerts** (`https://realtime.hsl.fi/realtime/service-alerts/v2/hsl`, public, no key): about 19 alerts at a time, some targeting routes `31M1`/`31M2`, with text in Finnish, Swedish and English and a link to hsl.fi. This is the source for *why* there is a disruption.
-- **Own calculation (possible)**: each train's trip is known (`route`, `dir`, `start`, `oday`), and GTFS `stop_times` gives its scheduled time at every station. Comparing that with when the train is actually at a station (worked out from coordinates) gives a delay in minutes.
+- **Own calculation (built)**: each train's trip is known (`route`, `dir`, `start`, `oday`), and GTFS `stop_times` gives its scheduled time at every station. Comparing that with when the train is actually at a station (worked out from coordinates) gives a delay. Every live train's `(route, dir, start)` matched exactly one timetable trip on 2026-12-20.
+- **Reported speed does not show stops**: in the sample, only 22 of 125 station visits ever reported a speed under 1.5 m/s. Underground most visits bottom out at 2–3 m/s. So "stopped" cannot be detected from `spd`. The moment of **closest approach** to the station centre is used instead. On the sample it gave delays from −56 s to +125 s (median +31 s), and coupled units agreed within about 5 s.
+
+### Delays and disruption notices (built 2026-12-20)
+
+- `tools/gen_schedule.py` turns the GTFS zip into `backend/data/metro_schedule.json` (about 800 KiB: 16,064 trips sharing 22 stop patterns, plus service days). It is built into the backend binary. Regenerate it with every new GTFS release: the feed is only valid for a few weeks, and the backend logs a warning when today is outside it.
+- For each trip, the backend keeps the last station passed and the delay there (the closest-approach time minus the scheduled arrival). The origin station is skipped. While a train is overdue at its next station, the delay shown grows with the clock, so a train stuck in a tunnel still shows as late. A train gets no delay until it has passed one station, for example right after a backend restart.
+- GTFS metro times are whole minutes, so delays of ±1 min are noise. The app shows a delay only from **2 minutes**: a red `+N` on the line view chip, "Myöhässä N min" in the train list and a "Aikataulu" row on the detail screen.
+- Disruption notices: the backend polls the service alerts feed every 60 s and keeps alerts that target a `31M…` route (or route type 1) and are active now. It keeps only the Finnish text and the link. The app shows the first notice as a red banner under the search field. Tapping it lists all notices, with a link to hsl.fi. On 2026-12-20 the only metro alert was a New Year's Eve notice active from 31.12. 04:00, so it was tested with a local fake feed (`ALERTS_URL`).
 
 ### Coupled units
 
@@ -199,6 +209,7 @@ The snapshot carries no next-stop field. The app works out the station itself (s
 | State | `StreamBuilder` (no state library yet) |
 | Line diagram | Plain widgets (station rows and gap rows) |
 | Stations and geometry | `lib/stations.g.dart`, generated from GTFS by `tools/gen_stations.py` (station order, coordinates and segment run times) |
+| Delays and notices | Worked out by the backend (`delay` per train, `alerts` in the snapshot); links open with `url_launcher` |
 | Theme | Light, dark or follow the system. A button in the app bar cycles through them, and the choice is saved with `shared_preferences` |
 
 **Station from position** (`app/lib/position.dart`): the train's coordinates are projected onto its route's station sequence (M1: Kivenlahti – Vuosaari, M2: Tapiola – Mellunmäki).

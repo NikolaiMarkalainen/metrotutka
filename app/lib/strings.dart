@@ -13,7 +13,7 @@ abstract final class S {
   static const towardsVuosaari = 'M1 → Vuosaari';
   static const towardsMellunmaki = 'M2 → Mellunmäki';
   static const positionUnknownSection = 'Sijainti tuntematon';
-  static const legendHint = 'Junat näkyvät asemalla tai asemien välissä.';
+  static const legendHint = 'Junat näkyvät asemalla tai asemien välissä. Punainen +3 = myöhässä 3 min.';
   static const westbound = 'Länteen';
   static const eastbound = 'Itään';
   static const westboundEnds = 'Kivenlahti · Tapiola';
@@ -31,6 +31,18 @@ abstract final class S {
 
   // Time to next station
   static const etaLabel = 'Aikaa seuraavalle asemalle';
+
+  // Delays (compared with the HSL timetable)
+  static const schedule = 'Aikataulu';
+  static const onSchedule = 'Aikataulussa';
+  static String late(int minutes) => 'Myöhässä $minutes min';
+  static String lateShort(int minutes) => '+$minutes';
+
+  // Disruption notices (HSL)
+  static const alertsTitle = 'Häiriötiedotteet';
+  static String moreAlerts(int n) => '+$n muuta';
+  static const readMore = 'Lue lisää hsl.fi:stä';
+  static const close = 'Sulje';
   static const arriving = 'saapuu';
 
   /// Rounded so the figure doesn't pretend to more precision than the estimate has.

@@ -2,7 +2,9 @@
 //! a live snapshot of trains (model, units, shift, location) to the app.
 //! The HSL feed needs no API key; nothing secret is configured here.
 
+mod alerts;
 mod hfp;
+mod schedule;
 mod state;
 
 use std::{env, net::SocketAddr, time::Duration};
@@ -31,8 +33,21 @@ async fn main() -> anyhow::Result<()> {
     let mqtt_host = env::var("HFP_HOST").unwrap_or_else(|_| "mqtt.hsl.fi".into());
     let mqtt_port: u16 = env::var("HFP_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8883);
 
-    let state = AppState::default();
+    let alerts_url = env::var("ALERTS_URL").unwrap_or_else(|_| alerts::DEFAULT_URL.into());
+
+    let schedule = schedule::Schedule::load()?;
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    if today < schedule.valid.0 || today > schedule.valid.1 {
+        tracing::warn!(
+            "timetable covers {} to {}, not today: delays are unavailable. Regenerate with tools/gen_schedule.py",
+            schedule.valid.0,
+            schedule.valid.1
+        );
+    }
+
+    let state = AppState::new(schedule);
     tokio::spawn(run_feed(state.clone(), mqtt_host, mqtt_port));
+    tokio::spawn(alerts::run(state.clone(), alerts_url));
     tokio::spawn(watch_shift_field(state.clone()));
 
     let app = Router::new()

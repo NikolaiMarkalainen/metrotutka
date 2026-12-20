@@ -33,7 +33,10 @@ pub struct Vp {
 #[derive(Debug, Clone)]
 pub struct Update {
     pub veh: u32,
+    /// Line as shown to riders: `M1` or `M2`.
     pub route: String,
+    /// GTFS route id, for example `31M1` or `31M2B`; used to find the timetable trip.
+    pub route_id: String,
     pub dir: String,
     pub headsign: String,
     pub start: String,
@@ -57,6 +60,7 @@ pub fn parse(topic: &str, payload: &[u8]) -> Option<Update> {
     let shift = vp.line.as_ref().and_then(value_to_u32);
     Some(Update {
         veh: vp.veh,
+        route_id: vp.route.clone().unwrap_or_default(),
         route: vp.desi.or(vp.route).unwrap_or_default(),
         dir: vp.dir.unwrap_or_default(),
         headsign,
@@ -100,6 +104,7 @@ mod tests {
         let u = parse(topic, payload).unwrap();
         assert_eq!(u.veh, 217);
         assert_eq!(u.route, "M1");
+        assert_eq!(u.route_id, "31M1");
         assert_eq!(u.headsign, "Vuosaari");
         assert_eq!(u.shift, Some(16));
         assert_eq!(model_for(u.veh), "M200");

@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
+import 'package:metrotutka/main.dart';
 import 'package:metrotutka/models.dart';
 import 'package:metrotutka/position.dart';
 import 'package:metrotutka/stations.g.dart';
@@ -30,6 +32,67 @@ Train train({required String route, required String headsign, required (double, 
 }
 
 void main() {
+  testWidgets('late train chip shows +minutes, punctual one does not', (tester) async {
+    Train t(int d) => Train.fromJson({
+      'units': [309],
+      'model': 'M300',
+      'route': 'M1',
+      'direction': '1',
+      'headsign': 'Vuosaari',
+      'start': '16:00',
+      'delay': d,
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              SizedBox(
+                width: 170,
+                child: TrainChip(train: t(400), onTap: () {}),
+              ),
+              SizedBox(
+                width: 170,
+                child: TrainChip(train: t(60), onTap: () {}),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(find.text(S.lateShort(6)), findsOneWidget);
+    expect(find.text(S.lateShort(1)), findsNothing);
+    expect(tester.takeException(), isNull); // no overflow in a narrow lane
+  });
+
+  test('delay: late only from 2 minutes, alerts parsed from the snapshot', () {
+    Train withDelay(int? d) => Train.fromJson({
+      'units': [309],
+      'model': 'M300',
+      'route': 'M1',
+      'direction': '1',
+      'headsign': 'Vuosaari',
+      'start': '16:00',
+      'delay': d,
+    });
+    expect(withDelay(null).lateMinutes, isNull);
+    expect(withDelay(90).lateMinutes, isNull); // timetable rounding noise
+    expect(withDelay(-60).lateMinutes, isNull);
+    expect(withDelay(130).lateMinutes, 2);
+    expect(withDelay(400).lateMinutes, 6);
+    expect(S.late(6), 'Myöhässä 6 min');
+
+    final snap = Snapshot.fromJson({
+      'generated_at': '2026-12-20T15:00:00Z',
+      'trains': [],
+      'alerts': [
+        {'id': 'a', 'header': 'Metroliikenteessä häiriö', 'description': 'Junat kulkevat harvemmin.', 'url': null},
+      ],
+    });
+    expect(snap.alerts.single.header, 'Metroliikenteessä häiriö');
+    expect(Snapshot.fromJson({'generated_at': '2026-12-20T15:00:00Z', 'trains': []}).alerts, isEmpty);
+  });
+
   test('nearest station to a point', () {
     final (lat, lon) = stationCoords['Kamppi']!;
     final at = nearestStation(lat, lon);

@@ -13,6 +13,7 @@ class Train {
     this.lon,
     this.speed,
     this.lastSeen,
+    this.delay,
   });
 
   final List<int> units;
@@ -29,6 +30,10 @@ class Train {
   final double? speed;
   final DateTime? lastSeen;
 
+  /// Seconds behind the timetable (negative = early), worked out by the backend.
+  /// Null when the trip is not in the timetable.
+  final int? delay;
+
   factory Train.fromJson(Map<String, dynamic> j) => Train(
     units: (j['units'] as List).cast<int>(),
     model: j['model'] as String,
@@ -41,6 +46,7 @@ class Train {
     lon: (j['lon'] as num?)?.toDouble(),
     speed: (j['speed'] as num?)?.toDouble(),
     lastSeen: DateTime.tryParse(j['last_seen'] as String? ?? ''),
+    delay: j['delay'] as int?,
   );
 
   /// Stable identity across snapshots: the unit numbers.
@@ -65,6 +71,10 @@ class Train {
 
   /// Short label: the shift number, or '?' until the feed has reported it.
   String get shortLabel => shift?.toString() ?? '?';
+
+  /// Whole minutes late, only when at least [lateAfterSeconds] behind: GTFS metro
+  /// times are whole minutes, so smaller differences are rounding noise.
+  int? get lateMinutes => (delay != null && delay! >= lateAfterSeconds) ? delay! ~/ 60 : null;
 }
 
 /// Trains whose shift number (vuoronumero) starts with [query], exact matches first.
@@ -85,13 +95,34 @@ List<Train> searchShift(List<Train> trains, String query) {
   return [...exact, ...prefix];
 }
 
+/// A train counts as late from this many seconds behind the timetable.
+const lateAfterSeconds = 120;
+
+/// An HSL disruption notice for the metro, in Finnish.
+class ServiceAlert {
+  ServiceAlert({required this.id, required this.header, required this.description, this.url});
+  final String id;
+  final String header;
+  final String description;
+  final String? url;
+
+  factory ServiceAlert.fromJson(Map<String, dynamic> j) => ServiceAlert(
+    id: j['id'] as String? ?? '',
+    header: j['header'] as String,
+    description: j['description'] as String? ?? '',
+    url: j['url'] as String?,
+  );
+}
+
 class Snapshot {
-  Snapshot(this.generatedAt, this.trains);
+  Snapshot(this.generatedAt, this.trains, [this.alerts = const []]);
   final DateTime generatedAt;
   final List<Train> trains;
+  final List<ServiceAlert> alerts;
 
   factory Snapshot.fromJson(Map<String, dynamic> j) => Snapshot(
     DateTime.parse(j['generated_at'] as String),
     (j['trains'] as List).map((t) => Train.fromJson(t as Map<String, dynamic>)).toList(),
+    ((j['alerts'] as List?) ?? const []).map((a) => ServiceAlert.fromJson(a as Map<String, dynamic>)).toList(),
   );
 }

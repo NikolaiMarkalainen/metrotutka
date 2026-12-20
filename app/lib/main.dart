@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWid
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'location.dart';
@@ -151,6 +152,7 @@ class _HomePageState extends State<HomePage> {
               : Column(
                   children: [
                     ShiftSearchField(controller: search, onChanged: () => setState(() {})),
+                    if (data.alerts.isNotEmpty) AlertBanner(alerts: data.alerts),
                     if (location.enabled)
                       LocationBanner(
                         location: location,
@@ -288,6 +290,93 @@ class LocationBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Delay colour: readable red in both themes.
+Color lateColor(BuildContext context) => Theme.of(context).colorScheme.error;
+
+/// HSL's current metro disruption notices: the first one's headline, tap for all.
+class AlertBanner extends StatelessWidget {
+  const AlertBanner({super.key, required this.alerts});
+  final List<ServiceAlert> alerts;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      child: Material(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => showAlerts(context, alerts),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, size: 20, color: scheme.onErrorContainer),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    alerts.first.header,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: scheme.onErrorContainer),
+                  ),
+                ),
+                if (alerts.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Text(S.moreAlerts(alerts.length - 1), style: TextStyle(color: scheme.onErrorContainer)),
+                  ),
+                Icon(Icons.chevron_right, color: scheme.onErrorContainer),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+void showAlerts(BuildContext context, List<ServiceAlert> alerts) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.6,
+      maxChildSize: 0.95,
+      builder: (context, controller) => ListView(
+        controller: controller,
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        children: [
+          Text(S.alertsTitle, style: Theme.of(context).textTheme.titleLarge),
+          for (final a in alerts) ...[
+            const Divider(height: 24),
+            Text(a.header, style: Theme.of(context).textTheme.titleMedium),
+            if (a.description.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(a.description)),
+            if (a.url case final url?)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: const Text(S.readMore),
+                  onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+                ),
+              ),
+          ],
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text(S.close)),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 void openDetail(BuildContext context, Train t, Api api, Stream<Snapshot> stream) {
@@ -750,6 +839,13 @@ class TrainChip extends StatelessWidget {
                 ShiftBadge(train: train, fontSize: 11),
                 const SizedBox(width: 4),
                 Text(train.route, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                if (train.lateMinutes case final m?) ...[
+                  const SizedBox(width: 4),
+                  Text(
+                    S.lateShort(m),
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: lateColor(context)),
+                  ),
+                ],
                 if (train.secondsToNext(DateTime.now()) case final secs?) ...[
                   const SizedBox(width: 5),
                   // Shrinks a little rather than overflowing a narrow lane.
@@ -847,7 +943,18 @@ class _TrainListState extends State<TrainList> {
                   ),
                 ),
                 title: Text(locationAndNext(t)),
-                subtitle: Text('${t.model} ${S.heading(t.headsign)}'),
+                subtitle: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: '${t.model} ${S.heading(t.headsign)}'),
+                      if (t.lateMinutes case final m?)
+                        TextSpan(
+                          text: ' · ${S.late(m)}',
+                          style: TextStyle(color: lateColor(context), fontWeight: FontWeight.w700),
+                        ),
+                    ],
+                  ),
+                ),
                 trailing: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -939,6 +1046,11 @@ class TrainDetail extends StatelessWidget {
               row(S.direction, '${t.westbound ? S.westbound : S.eastbound} · ${t.headsign}'),
               row(S.location, locationText(t)),
               row(S.nextStationLabel, t.position?.nextStation ?? S.unknown),
+              row(S.schedule, switch ((t.delay, t.lateMinutes)) {
+                (_, final m?) => S.late(m),
+                (final int _, null) => S.onSchedule,
+                _ => '–',
+              }),
               row(S.etaLabel, switch (t.secondsToNext(DateTime.now())) {
                 final s? => S.eta(s),
                 null => '–',
