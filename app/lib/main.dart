@@ -1,8 +1,11 @@
+import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
+import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'models.dart';
 import 'stations.g.dart';
+import 'strings.dart';
 
 void main() => runApp(const MetrotutkaApp());
 
@@ -21,7 +24,15 @@ class MetrotutkaApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Metrotutka',
+      title: S.appTitle,
+      // Finnish only: see "Language: Finnish only" in docs/CONCEPT.md.
+      locale: const Locale('fi', 'FI'),
+      supportedLocales: const [Locale('fi', 'FI')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       theme: ThemeData(colorSchemeSeed: metroOrange, useMaterial3: true),
       darkTheme: ThemeData(colorSchemeSeed: metroOrange, brightness: Brightness.dark, useMaterial3: true),
       home: const HomePage(),
@@ -49,11 +60,11 @@ class _HomePageState extends State<HomePage> {
         final data = snap.data;
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Metrotutka'),
+            title: const Text(S.appTitle),
             actions: [
               Padding(
                 padding: const EdgeInsets.only(right: 16),
-                child: Center(child: Text(data == null ? 'Connecting…' : '${data.trains.length} trains')),
+                child: Center(child: Text(data == null ? S.connecting : S.trainCount(data.trains.length))),
               ),
             ],
           ),
@@ -66,8 +77,8 @@ class _HomePageState extends State<HomePage> {
             selectedIndex: tab,
             onDestinationSelected: (i) => setState(() => tab = i),
             destinations: const [
-              NavigationDestination(icon: Icon(Icons.linear_scale), label: 'Line'),
-              NavigationDestination(icon: Icon(Icons.list), label: 'Trains'),
+              NavigationDestination(icon: Icon(Icons.linear_scale), label: S.tabLine),
+              NavigationDestination(icon: Icon(Icons.list), label: S.tabTrains),
             ],
           ),
         );
@@ -114,14 +125,14 @@ class LineView extends StatelessWidget {
         const Legend(),
         for (var i = 0; i < trunkStations.length; i++)
           station(trunkStations[i], first: i == 0),
-        section('M1 → Vuosaari'),
+        section(S.towardsVuosaari),
         for (var i = 0; i < vuosaariBranch.length; i++)
           station(vuosaariBranch[i], last: i == vuosaariBranch.length - 1),
-        section('M2 → Mellunmäki'),
+        section(S.towardsMellunmaki),
         for (var i = 0; i < mellunmakiBranch.length; i++)
           station(mellunmakiBranch[i], last: i == mellunmakiBranch.length - 1),
         if (unknown.isNotEmpty) ...[
-          section('Next stop not reported'),
+          section(S.nextStopUnknownSection),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Wrap(spacing: 6, runSpacing: 6, children: [
@@ -150,7 +161,7 @@ class Legend extends StatelessWidget {
         item('M100'),
         item('M200'),
         item('M300'),
-        Text('Trains shown at their next station · ↑ west ↓ east',
+        Text(S.legendHint,
             style: Theme.of(context).textTheme.bodySmall),
       ]),
     );
@@ -255,7 +266,7 @@ class _TrainListState extends State<TrainList> {
         child: Wrap(spacing: 8, children: [
           for (final m in [null, 'M100', 'M200', 'M300'])
             ChoiceChip(
-              label: Text(m ?? 'All'),
+              label: Text(m ?? S.filterAll),
               selected: model == m,
               onSelected: (_) => setState(() => model = m),
             ),
@@ -271,7 +282,7 @@ class _TrainListState extends State<TrainList> {
               leading: CircleAvatar(backgroundColor: modelColor(t.model), radius: 8),
               title: Text('${t.shortLabel} · ${t.unitsLabel}'),
               subtitle: Text('${t.model} · ${t.route} → ${t.headsign}'
-                  '${t.nextStation != null ? ' · next ${t.nextStation}' : ''}'),
+                  '${t.nextStation != null ? ' · ${S.nextStation(t.nextStation!)}' : ''}'),
               trailing: Text(t.lastSeen == null ? '' : ago(t.lastSeen!)),
               onTap: () => openDetail(context, t, widget.api, widget.stream),
             );
@@ -284,7 +295,7 @@ class _TrainListState extends State<TrainList> {
 
 String ago(DateTime t) {
   final s = DateTime.now().toUtc().difference(t.toUtc()).inSeconds;
-  return s < 60 ? '${s < 0 ? 0 : s} s' : '${s ~/ 60} min';
+  return s < 60 ? S.secondsShort(s < 0 ? 0 : s) : S.minutesShort(s ~/ 60);
 }
 
 // ---------------------------------------------------------------- detail
@@ -311,7 +322,7 @@ class TrainDetail extends StatelessWidget {
               ]),
             );
         return Scaffold(
-          appBar: AppBar(title: Text(t.shift != null ? 'Shift ${t.shift}' : 'Train ${t.id}')),
+          appBar: AppBar(title: Text(t.shift != null ? S.shiftTitle(t.shift!) : S.trainTitle(t.id))),
           body: ListView(padding: const EdgeInsets.all(16), children: [
             Card(
               child: Padding(
@@ -332,20 +343,20 @@ class TrainDetail extends StatelessWidget {
             if (live == null)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text('This train is no longer in the live feed.'),
+                child: Text(S.notInFeed),
               ),
-            row('Shift', t.shift?.toString() ?? 'not mapped'),
-            row('HFP line field', t.line?.toString() ?? 'not reported yet'),
-            row('Direction', t.headsign),
-            row('Next station', t.nextStation ?? 'unknown'),
-            row('Speed', t.speed == null ? '–' : '${(t.speed! * 3.6).round()} km/h'),
-            row('Trip start', t.start),
-            row('Day type', t.dayType),
-            row('Last seen', t.lastSeen == null ? '–' : '${ago(t.lastSeen!)} ago'),
+            row(S.shift, t.shift?.toString() ?? S.shiftNotMapped),
+            row(S.lineField, t.line?.toString() ?? S.lineNotReported),
+            row(S.direction, t.headsign),
+            row(S.nextStationLabel, t.nextStation ?? S.unknown),
+            row(S.speed, t.speed == null ? '–' : S.kmh((t.speed! * 3.6).round())),
+            row(S.tripStart, t.start),
+            row(S.dayType, t.dayType),
+            row(S.lastSeen, t.lastSeen == null ? '–' : S.ago(ago(t.lastSeen!))),
             const SizedBox(height: 16),
             FilledButton.tonalIcon(
               icon: const Icon(Icons.edit),
-              label: const Text('Tag shift number'),
+              label: const Text(S.tagShift),
               onPressed: t.line == null
                   ? null
                   : () => showDialog<void>(context: context, builder: (_) => TagShiftDialog(train: t, api: api)),
@@ -353,7 +364,7 @@ class TrainDetail extends StatelessWidget {
             if (t.line == null)
               const Padding(
                 padding: EdgeInsets.only(top: 8),
-                child: Text('Tagging is available once the feed has reported this train\'s line number.'),
+                child: Text(S.tagNeedsLine),
               ),
           ]),
         );
@@ -379,7 +390,7 @@ class _TagShiftDialogState extends State<TagShiftDialog> {
   Future<void> save() async {
     final shift = int.tryParse(controller.text.trim());
     if (shift == null || shift <= 0) {
-      setState(() => error = 'Enter a shift number');
+      setState(() => error = S.enterShiftNumber);
       return;
     }
     setState(() => saving = true);
@@ -389,7 +400,7 @@ class _TagShiftDialogState extends State<TagShiftDialog> {
     } catch (e) {
       setState(() {
         saving = false;
-        error = 'Couldn\'t save. Check the backend is running.';
+        error = S.saveFailed;
       });
     }
   }
@@ -398,22 +409,22 @@ class _TagShiftDialogState extends State<TagShiftDialog> {
   Widget build(BuildContext context) {
     final t = widget.train;
     return AlertDialog(
-      title: Text('Shift for ${t.id}'),
+      title: Text(S.tagDialogTitle(t.id)),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Maps line ${t.line} on ${t.dayType} days to this shift number.'),
+        Text(S.tagDialogBody(t.line!, t.dayType)),
         const SizedBox(height: 12),
         TextField(
           controller: controller,
           autofocus: true,
           keyboardType: TextInputType.number,
-          decoration: InputDecoration(labelText: 'Shift number', errorText: error),
+          decoration: InputDecoration(labelText: S.shiftNumber, errorText: error),
           onChanged: (_) => setState(() => error = null),
           onSubmitted: (_) => save(),
         ),
       ]),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(onPressed: saving ? null : save, child: const Text('Save')),
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text(S.cancel)),
+        FilledButton(onPressed: saving ? null : save, child: const Text(S.save)),
       ],
     );
   }

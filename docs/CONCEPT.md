@@ -9,6 +9,15 @@ Metrotutka is a mobile app (Android and iOS) that shows every Helsinki metro tra
 3. **Shift number**: the running number the train is operating, for example "shift 32".
 4. **Location**: where the train is on the line.
 
+## Language: Finnish only
+
+The app is **Finnish only**. Every user-visible string must be in Finnish: screen titles, labels, buttons, errors, empty states, dialogs, the app name in the launcher, and the built-in Material texts (the app's locale is fixed to `fi_FI`). Do not add English or other languages, a language switcher, or English fallbacks.
+
+- All UI strings live in `app/lib/strings.dart`. Add new text there, in Finnish, rather than writing strings inline in widgets.
+- Use the established terms: shift = **vuoro**, shift number = **vuoronumero**, train = **juna**, unit = **yksikkö**, station = **asema**, direction = **suunta**, model = **malli**. Station names use their Finnish forms as they appear in HSL GTFS.
+- Backend log messages and API error strings are not shown to users and may stay in English. The app shows its own Finnish message instead of a raw backend error.
+- Project documentation (this file, README) and code stay in English.
+
 ## Scope
 
 ### In scope now (MVP)
