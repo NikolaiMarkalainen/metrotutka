@@ -76,6 +76,13 @@ These come from a 20-second live sample on Sunday 2026-12-20 at about 16:50 loca
 
 The metro sends **only `vp` (position) events**. It sends no arr, dep or door events, and no driver or block sign-in events (per the docs).
 
+### Delay data (checked 2026-12-20)
+
+- **HFP `dl` (delay)**: `null` in all 15,442 metro messages of the recorded sample, so HFP gives no delay for the metro.
+- **GTFS-RT trip updates** (`https://realtime.hsl.fi/realtime/trip-updates/v2/hsl`, public, no key): about 19 metro trips at a time, with arrival and departure times per stop. The `delay` field was `0` for every stop event, metro and bus alike, so it cannot be used as a delay. Whether the times are live predictions or just the timetable has not been checked.
+- **GTFS-RT service alerts** (`https://realtime.hsl.fi/realtime/service-alerts/v2/hsl`, public, no key): about 19 alerts at a time, some targeting routes `31M1`/`31M2`, with text in Finnish, Swedish and English and a link to hsl.fi. This is the source for *why* there is a disruption.
+- **Own calculation (possible)**: each train's trip is known (`route`, `dir`, `start`, `oday`), and GTFS `stop_times` gives its scheduled time at every station. Comparing that with when the train is actually at a station (worked out from coordinates) gives a delay in minutes.
+
 ### Coupled units
 
 A train made of two units (M100 and M200 pairs) appears as **two vehicles**. They share the same `route`, `dir`, `start` and `line`. Group them by `(route, dir, start)`, or by `line` when it is present.
