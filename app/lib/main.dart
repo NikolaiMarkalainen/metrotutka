@@ -90,6 +90,15 @@ class _HomePageState extends State<HomePage> {
   late final Stream<Snapshot> stream = api.live().asBroadcastStream();
   int tab = 0;
 
+  /// Shift search, shared by both tabs so a search carries over when switching.
+  final search = TextEditingController();
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<Snapshot>(
@@ -118,9 +127,16 @@ class _HomePageState extends State<HomePage> {
           ),
           body: data == null
               ? const Center(child: CircularProgressIndicator())
-              : tab == 0
-              ? LineView(snapshot: data, api: api, stream: stream)
-              : TrainList(snapshot: data, api: api, stream: stream),
+              : Column(
+                  children: [
+                    ShiftSearchField(controller: search, onChanged: () => setState(() {})),
+                    Expanded(
+                      child: tab == 0
+                          ? LineView(snapshot: data, api: api, stream: stream, query: search.text.trim())
+                          : TrainList(snapshot: data, api: api, stream: stream, query: search.text.trim()),
+                    ),
+                  ],
+                ),
           bottomNavigationBar: NavigationBar(
             selectedIndex: tab,
             onDestinationSelected: (i) => setState(() => tab = i),
@@ -135,6 +151,61 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
+class ShiftSearchField extends StatelessWidget {
+  const ShiftSearchField({super.key, required this.controller, required this.onChanged});
+  final TextEditingController controller;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+      child: TextField(
+        controller: controller,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        textInputAction: TextInputAction.search,
+        onChanged: (_) => onChanged(),
+        decoration: InputDecoration(
+          hintText: S.searchShift,
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: controller.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: S.clearSearch,
+                  icon: const Icon(Icons.clear),
+                  onPressed: () {
+                    controller.clear();
+                    onChanged();
+                  },
+                ),
+          border: const OutlineInputBorder(),
+          isDense: true,
+        ),
+      ),
+    );
+  }
+}
+
+class ShiftNotFound extends StatelessWidget {
+  const ShiftNotFound({super.key, required this.query});
+  final String query;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        children: [
+          Text(S.shiftNotFound(query), style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Text(S.shiftNotFoundHint, textAlign: TextAlign.center),
+        ],
+      ),
+    );
+  }
+}
+
 void openDetail(BuildContext context, Train t, Api api, Stream<Snapshot> stream) {
   Navigator.of(context).push(
     MaterialPageRoute(
@@ -145,18 +216,46 @@ void openDetail(BuildContext context, Train t, Api api, Stream<Snapshot> stream)
 
 // ---------------------------------------------------------------- line view
 
-class LineView extends StatelessWidget {
-  const LineView({super.key, required this.snapshot, required this.api, required this.stream});
+class LineView extends StatefulWidget {
+  const LineView({super.key, required this.snapshot, required this.api, required this.stream, this.query = ''});
   final Snapshot snapshot;
   final Api api;
   final Stream<Snapshot> stream;
 
+  /// Shift search: when set, only matching trains are drawn and the view scrolls to the best match.
+  final String query;
+
+  @override
+  State<LineView> createState() => _LineViewState();
+}
+
+class _LineViewState extends State<LineView> {
+  final focusKey = GlobalKey();
+
+  /// The query the view last scrolled for, so it scrolls once per search, not on every live update.
+  String scrolledFor = '';
+
   @override
   Widget build(BuildContext context) {
+    final api = widget.api, stream = widget.stream, query = widget.query;
+    final matches = searchShift(widget.snapshot.trains, query);
+    final focusId = query.isEmpty || matches.isEmpty ? null : matches.first.id;
+    if (query.isEmpty) scrolledFor = '';
+    if (focusId != null && scrolledFor != query) {
+      scrolledFor = query;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = focusKey.currentContext;
+        if (ctx != null && ctx.mounted) {
+          Scrollable.ensureVisible(ctx, alignment: 0.3, duration: const Duration(milliseconds: 300));
+        }
+      });
+    }
+    Key? chipKey(Train t) => t.id == focusId ? focusKey : null;
+
     final byStation = <String, List<Train>>{};
     final byGap = <String, List<Train>>{};
     final unknown = <Train>[];
-    for (final t in snapshot.trains) {
+    for (final t in matches) {
       final p = t.position;
       if (p == null) {
         unknown.add(t);
@@ -178,52 +277,60 @@ class LineView extends StatelessWidget {
       first: first,
       last: last,
       onTap: (t) => openDetail(context, t, api, stream),
+      chipKey: chipKey,
     );
 
     // Trains between two adjacent stations, drawn on the line between their rows.
     List<Widget> gap(String a, String b) {
       final trains = byGap[gapKeyFor(a, b)];
       if (trains == null) return const [];
-      return [GapRow(trains: trains, onTap: (t) => openDetail(context, t, api, stream))];
+      return [GapRow(trains: trains, onTap: (t) => openDetail(context, t, api, stream), chipKey: chipKey)];
     }
 
     // The lane header stays pinned at the top; everything below it scrolls.
     return Column(
       children: [
         const LaneHeader(),
+        // A plain scroll view builds every row, so the matched chip can be scrolled to.
         Expanded(
-          child: ListView(
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.only(bottom: 24),
-            children: [
-              const Legend(),
-              for (var i = 0; i < trunkStations.length; i++) ...[
-                station(trunkStations[i], first: i == 0),
-                if (i + 1 < trunkStations.length) ...gap(trunkStations[i], trunkStations[i + 1]),
-              ],
-              for (final (title, branch) in [
-                (S.towardsVuosaari, vuosaariBranch),
-                (S.towardsMellunmaki, mellunmakiBranch),
-              ]) ...[
-                section(title),
-                for (var i = 0; i < branch.length; i++) ...[
-                  ...gap(i == 0 ? trunkStations.last : branch[i - 1], branch[i]),
-                  station(branch[i], last: i == branch.length - 1),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (query.isNotEmpty && matches.isEmpty) ShiftNotFound(query: query),
+                const Legend(),
+                for (var i = 0; i < trunkStations.length; i++) ...[
+                  station(trunkStations[i], first: i == 0),
+                  if (i + 1 < trunkStations.length) ...gap(trunkStations[i], trunkStations[i + 1]),
+                ],
+                for (final (title, branch) in [
+                  (S.towardsVuosaari, vuosaariBranch),
+                  (S.towardsMellunmaki, mellunmakiBranch),
+                ]) ...[
+                  section(title),
+                  for (var i = 0; i < branch.length; i++) ...[
+                    ...gap(i == 0 ? trunkStations.last : branch[i - 1], branch[i]),
+                    station(branch[i], last: i == branch.length - 1),
+                  ],
+                ],
+                if (unknown.isNotEmpty) ...[
+                  section(S.positionUnknownSection),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final t in unknown)
+                          TrainChip(key: chipKey(t), train: t, onTap: () => openDetail(context, t, api, stream)),
+                      ],
+                    ),
+                  ),
                 ],
               ],
-              if (unknown.isNotEmpty) ...[
-                section(S.positionUnknownSection),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final t in unknown) TrainChip(train: t, onTap: () => openDetail(context, t, api, stream)),
-                    ],
-                  ),
-                ),
-              ],
-            ],
+            ),
           ),
         ),
       ],
@@ -273,10 +380,12 @@ class StationRow extends StatelessWidget {
     required this.onTap,
     this.first = false,
     this.last = false,
+    this.chipKey,
   });
   final String name;
   final List<Train> trains;
   final void Function(Train) onTap;
+  final Key? Function(Train)? chipKey;
   final bool first;
   final bool last;
 
@@ -315,7 +424,7 @@ class StationRow extends StatelessWidget {
               child: Align(alignment: Alignment.centerLeft, child: Text(name)),
             ),
           ),
-          ...Lanes.of(trains, onTap),
+          ...Lanes.of(trains, onTap, chipKey),
         ],
       ),
     );
@@ -327,7 +436,7 @@ const stationNameWidth = 92.0;
 
 /// Splits trains into a westbound and an eastbound column.
 abstract final class Lanes {
-  static List<Widget> of(List<Train> trains, void Function(Train) onTap) => [
+  static List<Widget> of(List<Train> trains, void Function(Train) onTap, [Key? Function(Train)? chipKey]) => [
     for (final west in [true, false])
       Expanded(
         child: LaneCell(
@@ -336,7 +445,8 @@ abstract final class Lanes {
             spacing: 4,
             runSpacing: 4,
             children: [
-              for (final t in trains.where((t) => t.westbound == west)) TrainChip(train: t, onTap: () => onTap(t)),
+              for (final t in trains.where((t) => t.westbound == west))
+                TrainChip(key: chipKey?.call(t), train: t, onTap: () => onTap(t)),
             ],
           ),
         ),
@@ -420,9 +530,10 @@ class DirectionIcon extends StatelessWidget {
 }
 
 class GapRow extends StatelessWidget {
-  const GapRow({super.key, required this.trains, required this.onTap});
+  const GapRow({super.key, required this.trains, required this.onTap, this.chipKey});
   final List<Train> trains;
   final void Function(Train) onTap;
+  final Key? Function(Train)? chipKey;
 
   @override
   Widget build(BuildContext context) {
@@ -435,7 +546,7 @@ class GapRow extends StatelessWidget {
             child: Center(child: Container(width: 4, color: metroOrange)),
           ),
           const SizedBox(width: stationNameWidth),
-          ...Lanes.of(trains, onTap),
+          ...Lanes.of(trains, onTap, chipKey),
         ],
       ),
     );
@@ -554,10 +665,11 @@ class TrainChip extends StatelessWidget {
 // ---------------------------------------------------------------- list
 
 class TrainList extends StatefulWidget {
-  const TrainList({super.key, required this.snapshot, required this.api, required this.stream});
+  const TrainList({super.key, required this.snapshot, required this.api, required this.stream, this.query = ''});
   final Snapshot snapshot;
   final Api api;
   final Stream<Snapshot> stream;
+  final String query;
 
   @override
   State<TrainList> createState() => _TrainListState();
@@ -565,46 +677,16 @@ class TrainList extends StatefulWidget {
 
 class _TrainListState extends State<TrainList> {
   String? model;
-  final search = TextEditingController();
-
-  @override
-  void dispose() {
-    search.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     final byModel = widget.snapshot.trains.where((t) => model == null || t.model == model).toList();
-    final query = search.text.trim();
+    final query = widget.query;
     final trains = searchShift(byModel, query);
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-          child: TextField(
-            controller: search,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            textInputAction: TextInputAction.search,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              hintText: S.searchShift,
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: query.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: S.clearSearch,
-                      icon: const Icon(Icons.clear),
-                      onPressed: () => setState(search.clear),
-                    ),
-              border: const OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
           child: Wrap(
             spacing: 8,
             children: [
@@ -617,17 +699,7 @@ class _TrainListState extends State<TrainList> {
             ],
           ),
         ),
-        if (trains.isEmpty && query.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              children: [
-                Text(S.shiftNotFound(query), style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                Text(S.shiftNotFoundHint, textAlign: TextAlign.center),
-              ],
-            ),
-          ),
+        if (trains.isEmpty && query.isNotEmpty) ShiftNotFound(query: query),
         Expanded(
           child: ListView.separated(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,

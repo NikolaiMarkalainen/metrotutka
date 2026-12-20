@@ -207,8 +207,8 @@ The snapshot carries no next-stop field. The app works out the station itself (s
 
 Screens in the MVP:
 
-1. **Live line view**: a schematic line from Kivenlahti to Itäkeskus, branching to Vuosaari and Mellunmäki, with a westbound and an eastbound lane. Trains are shown at their station, or between two stations, in their direction's lane, with the time to the next station. Each train's label is a pill in its model's colour (M100 slate, M200 teal, M300 violet) holding the shift number, for example `9`, or `?` until it is reported.
-2. **Train list**: every train in service, searchable by shift number (vuoronumero: exact match first, then numbers that start with what was typed; a train with no reported shift cannot be found) and filterable by model. The row header shows the current station → next station, the subtitle shows the model → destination, and the right side shows a direction arrow and the time to the next station.
+1. **Live line view**: a schematic line from Kivenlahti to Itäkeskus, branching to Vuosaari and Mellunmäki, with a westbound and an eastbound lane. Trains are shown at their station, or between two stations, in their direction's lane, with the time to the next station. Each train's label is a pill in its model's colour (M100 slate, M200 teal, M300 violet) holding the shift number, for example `9`, or `?` until it is reported. A shift search, shared with the train list, narrows the line to the matching trains and scrolls to the best match.
+2. **Train list**: every train in service, searchable by shift number (the same search box as the line view) (vuoronumero: exact match first, then numbers that start with what was typed; a train with no reported shift cannot be found) and filterable by model. The row header shows the current station → next station, the subtitle shows the model → destination, and the right side shows a direction arrow and the time to the next station.
 3. **Train detail**: units, model, vuoronumero, direction, location, next station, time to the next station, speed, trip start and last seen.
 
 ## Risks
