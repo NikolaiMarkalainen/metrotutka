@@ -406,6 +406,9 @@ class _LineViewState extends State<LineView> {
   /// Scroll to the nearest station when it first becomes known.
   String? shownNearest;
 
+  /// Destination chosen from each lane header (null = all trains in that direction).
+  String? westTo, eastTo;
+
   void _scrollTo(GlobalKey key) => WidgetsBinding.instance.addPostFrameCallback((_) {
     final ctx = key.currentContext;
     if (ctx != null && ctx.mounted) {
@@ -423,7 +426,12 @@ class _LineViewState extends State<LineView> {
       shownNearest = nearest;
       _scrollTo(nearestKey);
     }
-    final matches = searchShift(widget.snapshot.trains, query);
+    final westOptions = destinationsFor(widget.snapshot.trains, west: true);
+    final eastOptions = destinationsFor(widget.snapshot.trains, west: false);
+    final matches = searchShift(widget.snapshot.trains, query).where((t) {
+      final to = t.westbound ? westTo : eastTo;
+      return to == null || t.headsign == to;
+    }).toList();
     final focusId = query.isEmpty || matches.isEmpty ? null : matches.first.id;
     if (query.isEmpty) scrolledFor = '';
     if (focusId != null && scrolledFor != query) {
@@ -472,7 +480,13 @@ class _LineViewState extends State<LineView> {
     // The lane header stays pinned at the top; everything below it scrolls.
     return Column(
       children: [
-        const LaneHeader(),
+        LaneHeader(
+          westTo: westTo,
+          eastTo: eastTo,
+          westOptions: westOptions,
+          eastOptions: eastOptions,
+          onChanged: (west, to) => setState(() => west ? westTo = to : eastTo = to),
+        ),
         // A plain scroll view builds every row, so the matched chip can be scrolled to.
         Expanded(
           child: SingleChildScrollView(
@@ -669,32 +683,76 @@ class LaneCell extends StatelessWidget {
   }
 }
 
+/// Destinations to offer for one direction: the line ends first, then any
+/// other destination a live train shows (for example a short turn).
+List<String> destinationsFor(List<Train> trains, {required bool west}) {
+  final ends = west ? const ['Kivenlahti', 'Tapiola'] : const ['Vuosaari', 'Mellunmäki'];
+  final others = {
+    for (final t in trains)
+      if (t.westbound == west && t.headsign.isNotEmpty && !ends.contains(t.headsign)) t.headsign,
+  }.toList()..sort();
+  return [...ends, ...others];
+}
+
+/// Pinned header over the two lanes. Tapping a lane's header picks which
+/// destination that lane shows.
 class LaneHeader extends StatelessWidget {
-  const LaneHeader({super.key});
+  const LaneHeader({
+    super.key,
+    this.westTo,
+    this.eastTo,
+    this.westOptions = const [],
+    this.eastOptions = const [],
+    this.onChanged,
+  });
+  final String? westTo, eastTo;
+  final List<String> westOptions, eastOptions;
+  final void Function(bool west, String? to)? onChanged;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    Widget head(bool west) => Expanded(
-      child: LaneCell(
-        west: west,
-        child: Row(
-          children: [
-            DirectionIcon(west: west, size: 20),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(west ? S.westbound : S.eastbound, style: text.labelLarge),
-                  Text(west ? S.westboundEnds : S.eastboundEnds, style: text.bodySmall),
-                ],
-              ),
+    final scheme = Theme.of(context).colorScheme;
+    Widget head(bool west) {
+      final to = west ? westTo : eastTo;
+      final options = west ? westOptions : eastOptions;
+      return Expanded(
+        child: LaneCell(
+          west: west,
+          child: PopupMenuButton<String>(
+            tooltip: S.chooseDestination,
+            enabled: onChanged != null,
+            onSelected: (v) => onChanged?.call(west, v.isEmpty ? null : v),
+            itemBuilder: (context) => [
+              CheckedPopupMenuItem(value: '', checked: to == null, child: const Text(S.filterAll)),
+              for (final o in options) CheckedPopupMenuItem(value: o, checked: to == o, child: Text(o)),
+            ],
+            child: Row(
+              children: [
+                DirectionIcon(west: west, size: 20),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(west ? S.westbound : S.eastbound, style: text.labelLarge),
+                      to == null
+                          ? Text(west ? S.westboundEnds : S.eastboundEnds, style: text.bodySmall)
+                          : Text(
+                              S.onlyTo(to),
+                              style: text.bodySmall?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700),
+                            ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.arrow_drop_down, color: to == null ? scheme.onSurfaceVariant : scheme.primary),
+              ],
             ),
-          ],
+          ),
         ),
-      ),
-    );
+      );
+    }
+
     return Row(
       children: [
         const SizedBox(width: railWidth + stationNameWidth),

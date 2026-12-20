@@ -18,6 +18,8 @@ abstract final class S {
   static const eastbound = 'Itään';
   static const westboundEnds = 'Kivenlahti · Tapiola';
   static const eastboundEnds = 'Vuosaari · Mellunmäki';
+  static const chooseDestination = 'Valitse määränpää';
+  static String onlyTo(String destination) => 'Vain $destination';
 
   // Train list
   static const filterAll = 'Kaikki';

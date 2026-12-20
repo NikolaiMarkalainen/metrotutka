@@ -66,8 +66,10 @@ class Train {
     return (base - elapsed).clamp(0, double.infinity).round();
   }
 
-  /// Heading west (towards Kivenlahti / Tapiola) is drawn as "up".
-  bool get westbound => headsign == 'Kivenlahti' || headsign == 'Tapiola';
+  /// Heading west (towards Kivenlahti / Tapiola) is drawn as "up". HFP `dir` 2 is
+  /// westbound (verified); the destination name is only a fallback, since short
+  /// turns (for example to Matinkylä) have other names.
+  bool get westbound => direction == '2' || (direction != '1' && (headsign == 'Kivenlahti' || headsign == 'Tapiola'));
 
   /// Short label: the shift number, or '?' until the feed has reported it.
   String get shortLabel => shift?.toString() ?? '?';

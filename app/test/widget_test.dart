@@ -15,7 +15,7 @@ Train train({required String route, required String headsign, required (double, 
       'units': [117, 119],
       'model': 'M100',
       'route': route,
-      'direction': '2',
+      'direction': headsign == 'Kivenlahti' || headsign == 'Tapiola' ? '2' : '1',
       'headsign': headsign,
       'start': '16:42',
       'shift': shift,
@@ -32,6 +32,21 @@ Train train({required String route, required String headsign, required (double, 
 }
 
 void main() {
+  test('lane destinations: line ends first, then live short turns in that direction', () {
+    Train t(String dir, String to) => Train.fromJson({
+      'units': [101],
+      'model': 'M100',
+      'route': 'M1',
+      'direction': dir,
+      'headsign': to,
+      'start': '16:00',
+    });
+    final trains = [t('2', 'Kivenlahti'), t('2', 'Matinkylä'), t('1', 'Vuosaari'), t('1', 'Itäkeskus')];
+    expect(destinationsFor(trains, west: true), ['Kivenlahti', 'Tapiola', 'Matinkylä']);
+    expect(destinationsFor(trains, west: false), ['Vuosaari', 'Mellunmäki', 'Itäkeskus']);
+    expect(t('2', 'Matinkylä').westbound, isTrue);
+  });
+
   testWidgets('late train chip shows +minutes, punctual one does not', (tester) async {
     Train t(int d) => Train.fromJson({
       'units': [309],
