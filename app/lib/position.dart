@@ -10,11 +10,11 @@ const atStationMeters = 250.0;
 /// Where a train is along its line, worked out from its coordinates only
 /// (the feed's next-stop field is not used).
 class TrackPosition {
-  const TrackPosition.at(String station, {String? next})
-      : atStation = station,
-        from = null,
-        to = next;
-  const TrackPosition.between(String this.from, String this.to) : atStation = null;
+  const TrackPosition.at(String station, {String? next}) : atStation = station, from = null, to = next, remaining = 1.0;
+  const TrackPosition.between(String this.from, String this.to, {required this.remaining}) : atStation = null;
+
+  /// Share of the current segment still to travel to [to]: 1.0 at a station.
+  final double remaining;
 
   /// Set when the train is at (or beyond the end of the line past) a station.
   final String? atStation;
@@ -31,6 +31,14 @@ class TrackPosition {
   /// Key for the gap between two adjacent stations, independent of travel
   /// direction: the stations in eastbound order joined by '|'.
   String? get gapKey => atStation != null ? null : gapKeyFor(from!, to!);
+
+  /// Estimated seconds to reach [to], from the timetable run time of the
+  /// current segment scaled by the share still to travel. Null at the end of the line.
+  double? get secondsToNext {
+    if (to == null) return null;
+    final seg = segmentSeconds['${atStation ?? from}|$to'];
+    return seg == null ? null : seg * remaining;
+  }
 }
 
 String gapKeyFor(String a, String b) {
@@ -84,7 +92,7 @@ TrackPosition? locate({required String route, required double? lat, required dou
   final toA = bestT * segLen, toB = (1 - bestT) * segLen;
   if (bestT <= 0 || toA <= atStationMeters) return at(bestI);
   if (bestT >= 1 || toB <= atStationMeters) return at(bestI + 1);
-  return eastbound ? TrackPosition.between(a, b) : TrackPosition.between(b, a);
+  return eastbound ? TrackPosition.between(a, b, remaining: 1 - bestT) : TrackPosition.between(b, a, remaining: bestT);
 }
 
 double _dist((double, double) p, (double, double) q) => math.sqrt(math.pow(p.$1 - q.$1, 2) + math.pow(p.$2 - q.$2, 2));

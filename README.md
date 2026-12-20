@@ -17,6 +17,8 @@ Backend (serves on port 8080):
 cd backend && cargo run
 ```
 
+Android builds need the SDK's NDK and CMake packages for `shared_preferences`. Gradle installs the NDK itself. Install CMake with `sdkmanager "cmake;3.22.1"`.
+
 App on the Android emulator. By default the app connects to the host machine at `10.0.2.2:8080`:
 
 ```bash

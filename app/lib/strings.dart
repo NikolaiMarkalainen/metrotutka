@@ -13,13 +13,36 @@ abstract final class S {
   static const towardsVuosaari = 'M1 → Vuosaari';
   static const towardsMellunmaki = 'M2 → Mellunmäki';
   static const positionUnknownSection = 'Sijainti tuntematon';
-  static const legendHint = 'Junat näkyvät asemalla tai asemien välissä · ↑ länteen ↓ itään';
+  static const legendHint = 'Junat näkyvät asemalla tai asemien välissä.';
+  static const westbound = 'Länteen';
+  static const eastbound = 'Itään';
+  static const westboundEnds = 'Kivenlahti · Tapiola';
+  static const eastboundEnds = 'Vuosaari · Mellunmäki';
 
   // Train list
   static const filterAll = 'Kaikki';
   static String atStation(String name) => 'asemalla $name';
   static String betweenStations(String from, String to) => '$from → $to';
   static String heading(String to) => '→ $to';
+
+  // Time to next station
+  static const etaLabel = 'Aikaa seuraavalle asemalle';
+  static const arriving = 'saapuu';
+
+  /// Rounded so the figure doesn't pretend to more precision than the estimate has.
+  static String eta(int seconds) {
+    if (seconds < 5) return arriving;
+    final r5 = (seconds / 5).round() * 5;
+    if (r5 < 60) return '$r5 s';
+    final r = (seconds / 10).round() * 10;
+    final m = r ~/ 60, s = r % 60;
+    return s == 0 ? '$m min' : '$m min $s s';
+  }
+
+  // Theme
+  static const themeSystem = 'Teema: järjestelmän mukaan';
+  static const themeLight = 'Teema: vaalea';
+  static const themeDark = 'Teema: tumma';
 
   // Time
   static String secondsShort(int s) => '$s s';

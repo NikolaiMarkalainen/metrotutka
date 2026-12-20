@@ -7,9 +7,19 @@ Emits the metro stations in line order with their coordinates (the
 mean of each station's platform coordinates). The app uses these to work
 out each train's station from its position. The order is fixed here because the network
 rarely changes; the script fails loudly if a station is missing from GTFS.
+
+Also emits the run time between each pair of adjacent stations, in both
+directions, for the app's time-to-next-station estimate. GTFS metro times are
+whole minutes, so most raw segment means come out as exactly 120 s. Each value
+is therefore the average of (a) the raw mean over all metro trips and (b) a
+straight-line fit of run time against segment distance over all segments
+(about 56 s + 45 s/km), which smooths the rounding while keeping real
+timetable padding.
+Reading stop_times.txt (over 1 GB) takes a minute or two.
 """
 import csv
 import io
+from collections import defaultdict
 import sys
 import zipfile
 from pathlib import Path
@@ -32,8 +42,10 @@ def main(zip_path: str) -> None:
         rows = list(csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")))
     platforms = [r for r in rows if r["vehicle_type"] == "1" and r["location_type"] == "0"]
     by_name: dict[str, list[tuple[float, float]]] = {}
+    stop_to_station: dict[str, str] = {}
     for r in platforms:
         by_name.setdefault(r["stop_name"], []).append((float(r["stop_lat"]), float(r["stop_lon"])))
+        stop_to_station[r["stop_id"]] = r["stop_name"]
 
     all_names = TRUNK + VUOSAARI + MELLUNMAKI
     missing = [n for n in all_names if n not in by_name]
@@ -59,8 +71,62 @@ def main(zip_path: str) -> None:
         lon = sum(p[1] for p in pts) / len(pts)
         lines.append(f"  '{name}': ({lat:.6f}, {lon:.6f}),")
     lines.append("};")
+
+    run_times = segment_run_times(zip_path, stop_to_station)
+    lines += [
+        "",
+        "/// Scheduled run time in seconds from one station to the next, keyed",
+        "/// 'From|To' in travel direction. See tools/gen_stations.py for the method.",
+        "const segmentSeconds = <String, int>{",
+    ]
+    adjacent = list(zip(TRUNK, TRUNK[1:])) + list(zip([TRUNK[-1]] + VUOSAARI, VUOSAARI)) \
+        + list(zip([TRUNK[-1]] + MELLUNMAKI, MELLUNMAKI))
+    for a, b in adjacent:
+        for key in (f"{a}|{b}", f"{b}|{a}"):
+            if key not in run_times:
+                sys.exit(f"no run time for {key}")
+            lines.append(f"  '{key}': {run_times[key]},")
+    lines.append("};")
     OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"wrote {OUT} ({len(all_names)} stations)")
+
+
+def _secs(t: str) -> int:
+    h, m, s = t.split(":")
+    return int(h) * 3600 + int(m) * 60 + int(s)
+
+
+def segment_run_times(zip_path: str, stop_to_station: dict[str, str]) -> dict[str, int]:
+    """Seconds from one metro station to the next, keyed 'From|To' (see module doc)."""
+    totals: dict[str, list[float]] = defaultdict(lambda: [0, 0, 0.0])
+    prev_trip = prev_station = None
+    prev_dep = 0
+    prev_km = 0.0
+    with zipfile.ZipFile(zip_path) as z, z.open("stop_times.txt") as f:
+        reader = csv.reader(io.TextIOWrapper(f, encoding="utf-8-sig"))
+        header = next(reader)
+        i_trip, i_arr, i_dep, i_stop, i_dist = (
+            header.index(c) for c in ("trip_id", "arrival_time", "departure_time", "stop_id", "shape_dist_traveled"))
+        for row in reader:
+            station = stop_to_station.get(row[i_stop])
+            if station is None:
+                prev_trip = None
+                continue
+            if row[i_trip] == prev_trip:
+                acc = totals[f"{prev_station}|{station}"]
+                acc[0] += _secs(row[i_arr]) - prev_dep
+                acc[1] += 1
+                acc[2] += float(row[i_dist]) - prev_km
+            prev_trip, prev_station, prev_dep, prev_km = row[i_trip], station, _secs(row[i_dep]), float(row[i_dist])
+
+    raw = {k: (t / n, km / n) for k, (t, n, km) in totals.items() if n}
+    xs = [km for _, km in raw.values()]
+    ys = [t for t, _ in raw.values()]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
+    intercept = my - slope * mx
+    print(f"run-time fit: {intercept:.0f} s + {slope:.1f} s/km")
+    return {k: round((t + intercept + slope * km) / 2) for k, (t, km) in raw.items()}
 
 
 if __name__ == "__main__":

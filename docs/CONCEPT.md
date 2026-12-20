@@ -28,7 +28,7 @@ Live data only: for each metro train currently in service, its model, unit numbe
 
 Do not build these until the MVP works:
 
-- Arrival predictions and next-stop times in the UI
+- Arrival predictions for a chosen station (the time to each train's own next station is in scope and built)
 - Favourites and notifications ("an M100 is approaching my station")
 - History ("which units ran shift 32 today")
 - Depot and out-of-service view
@@ -186,7 +186,8 @@ The snapshot carries no next-stop field. The app works out the station itself (s
 | Live connection | `web_socket_channel` |
 | State | `StreamBuilder` (no state library yet) |
 | Line diagram | Plain widgets (station rows and gap rows) |
-| Stations and geometry | `lib/stations.g.dart`, generated from GTFS by `tools/gen_stations.py` (station order and coordinates) |
+| Stations and geometry | `lib/stations.g.dart`, generated from GTFS by `tools/gen_stations.py` (station order, coordinates and segment run times) |
+| Theme | Light, dark or follow the system. A button in the app bar cycles through them, and the choice is saved with `shared_preferences` |
 
 **Station from position** (`app/lib/position.dart`): the train's coordinates are projected onto its route's station sequence (M1: Kivenlahti – Vuosaari, M2: Tapiola – Mellunmäki).
 
@@ -194,11 +195,21 @@ The snapshot carries no next-stop field. The app works out the station itself (s
 - Otherwise it is **between** the two adjacent stations, and its direction decides which one is next.
 - A test replays the recorded live sample to check this.
 
+**Time to next station** (`TrackPosition.secondsToNext`, `Train.secondsToNext`):
+
+- Estimate = the segment's run time × the share of the segment still to travel. A train standing at a station gets the full run time to the next one.
+- The estimate counts down from the train's last position report, so it keeps ticking between updates.
+- It is shown rounded: `saapuu` under 5 s, 5 s steps under a minute, then 10 s steps (`1 min 20 s`).
+- Segment run times come from GTFS. Metro times there are whole minutes, so most raw segment means are exactly 120 s. Each value is therefore the average of the raw mean over all metro trips and a distance fit over all segments (about 56 s + 45 s/km, spread around the fit about 15 s). See `tools/gen_stations.py`.
+- Accuracy has not been checked against observed arrivals yet. Do that with a longer live capture before relying on it.
+
+**Direction**: the line view has two lanes next to the stations, **Länteen** (↑ Kivenlahti · Tapiola) on the left and **Itään** (↓ Vuosaari · Mellunmäki) on the right, each with its own tint. Each train sits in its direction's lane. The list shows a direction arrow and the time to the next station on every row.
+
 Screens in the MVP:
 
-1. **Live line view**: a schematic line from Kivenlahti to Itäkeskus, branching to Vuosaari and Mellunmäki. Trains are shown at their station, or on the line between two stations. Each train's label is a pill in its model's colour (M100 blue, M200 green, M300 magenta) holding the shift number, for example `9`, or `?` until it is reported.
-2. **Train list**: every train in service, filterable by model. The row header shows the current station → next station, and the subtitle shows the model → destination.
-3. **Train detail**: units, model, vuoronumero, direction, location, next station, speed, trip start and last seen.
+1. **Live line view**: a schematic line from Kivenlahti to Itäkeskus, branching to Vuosaari and Mellunmäki, with a westbound and an eastbound lane. Trains are shown at their station, or between two stations, in their direction's lane, with the time to the next station. Each train's label is a pill in its model's colour (M100 blue, M200 green, M300 magenta) holding the shift number, for example `9`, or `?` until it is reported.
+2. **Train list**: every train in service, filterable by model. The row header shows the current station → next station, the subtitle shows the model → destination, and the right side shows a direction arrow and the time to the next station.
+3. **Train detail**: units, model, vuoronumero, direction, location, next station, time to the next station, speed, trip start and last seen.
 
 ## Risks
 

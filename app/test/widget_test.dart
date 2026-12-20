@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:metrotutka/models.dart';
 import 'package:metrotutka/position.dart';
 import 'package:metrotutka/stations.g.dart';
+import 'package:metrotutka/strings.dart';
 
 Train train({required String route, required String headsign, required (double, double) at, int? shift = 9}) =>
     Train.fromJson({
@@ -29,6 +30,36 @@ Train train({required String route, required String headsign, required (double, 
 }
 
 void main() {
+  test('time to next station uses the segment run time', () {
+    final atKamppi = train(route: 'M1', headsign: 'Kivenlahti', at: stationCoords['Kamppi']!).position!;
+    expect(atKamppi.to, 'Ruoholahti');
+    expect(atKamppi.secondsToNext, segmentSeconds['Kamppi|Ruoholahti']);
+
+    final half = train(route: 'M1', headsign: 'Kivenlahti', at: mid('Kamppi', 'Ruoholahti')).position!;
+    expect(half.secondsToNext, closeTo(segmentSeconds['Kamppi|Ruoholahti']! / 2, 5));
+
+    final end = train(route: 'M2', headsign: 'Mellunmäki', at: stationCoords['Mellunmäki']!).position!;
+    expect(end.secondsToNext, isNull);
+  });
+
+  test('countdown subtracts time since the last report', () {
+    final t = train(route: 'M1', headsign: 'Kivenlahti', at: stationCoords['Kamppi']!);
+    final seen = t.lastSeen!;
+    final full = segmentSeconds['Kamppi|Ruoholahti']!;
+    expect(t.secondsToNext(seen), full);
+    expect(t.secondsToNext(seen.add(const Duration(seconds: 30))), full - 30);
+    expect(t.secondsToNext(seen.add(const Duration(hours: 1))), 0);
+  });
+
+  test('eta text is rounded and Finnish', () {
+    expect(S.eta(3), 'saapuu');
+    expect(S.eta(43), '45 s');
+    expect(S.eta(60), '1 min');
+    expect(S.eta(58), '1 min');
+    expect(S.eta(83), '1 min 20 s');
+    expect(S.eta(122), '2 min');
+  });
+
   test('parses a backend train and labels it', () {
     final t = train(route: 'M1', headsign: 'Kivenlahti', at: stationCoords['Rautatientori']!);
     expect(t.id, '117+119');

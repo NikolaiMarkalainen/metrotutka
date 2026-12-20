@@ -1,6 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'models.dart';
@@ -8,42 +9,71 @@ import 'position.dart';
 import 'stations.g.dart';
 import 'strings.dart';
 
-void main() => runApp(const MetrotutkaApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final prefs = await SharedPreferences.getInstance();
+  runApp(MetrotutkaApp(theme: ThemeController(prefs)));
+}
+
+/// Light / dark / follow-system choice, remembered between launches.
+class ThemeController extends ValueNotifier<ThemeMode> {
+  ThemeController(this._prefs)
+    : super(ThemeMode.values.firstWhere((m) => m.name == _prefs.getString(_key), orElse: () => ThemeMode.system));
+
+  static const _key = 'themeMode';
+  final SharedPreferences _prefs;
+
+  /// System -> light -> dark -> system.
+  void cycle() {
+    value = switch (value) {
+      ThemeMode.system => ThemeMode.light,
+      ThemeMode.light => ThemeMode.dark,
+      ThemeMode.dark => ThemeMode.system,
+    };
+    _prefs.setString(_key, value.name);
+  }
+}
 
 const metroOrange = Color(0xFFFF6319);
 
 /// Model colours: clearly different hues, none close to the orange line colour.
 Color modelColor(String model) => switch (model) {
-      'M100' => const Color(0xFF1E5BD8), // blue
-      'M200' => const Color(0xFF13A538), // green
-      'M300' => const Color(0xFFB0179E), // magenta
-      _ => Colors.black54,
-    };
+  'M100' => const Color(0xFF1E5BD8), // blue
+  'M200' => const Color(0xFF13A538), // green
+  'M300' => const Color(0xFFB0179E), // magenta
+  _ => Colors.black54,
+};
 
 class MetrotutkaApp extends StatelessWidget {
-  const MetrotutkaApp({super.key});
+  const MetrotutkaApp({super.key, required this.theme});
+  final ThemeController theme;
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: S.appTitle,
-      // Finnish only: see "Language: Finnish only" in docs/CONCEPT.md.
-      locale: const Locale('fi', 'FI'),
-      supportedLocales: const [Locale('fi', 'FI')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      theme: ThemeData(colorSchemeSeed: metroOrange, useMaterial3: true),
-      darkTheme: ThemeData(colorSchemeSeed: metroOrange, brightness: Brightness.dark, useMaterial3: true),
-      home: const HomePage(),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: theme,
+      builder: (context, mode, _) => MaterialApp(
+        title: S.appTitle,
+        // Finnish only: see "Language: Finnish only" in docs/CONCEPT.md.
+        locale: const Locale('fi', 'FI'),
+        supportedLocales: const [Locale('fi', 'FI')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        themeMode: mode,
+        theme: ThemeData(colorSchemeSeed: metroOrange, useMaterial3: true),
+        darkTheme: ThemeData(colorSchemeSeed: metroOrange, brightness: Brightness.dark, useMaterial3: true),
+        home: HomePage(theme: theme),
+      ),
     );
   }
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, required this.theme});
+  final ThemeController theme;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -64,17 +94,27 @@ class _HomePageState extends State<HomePage> {
           appBar: AppBar(
             title: const Text(S.appTitle),
             actions: [
-              Padding(
-                padding: const EdgeInsets.only(right: 16),
-                child: Center(child: Text(data == null ? S.connecting : S.trainCount(data.trains.length))),
+              Center(child: Text(data == null ? S.connecting : S.trainCount(data.trains.length))),
+              IconButton(
+                tooltip: switch (widget.theme.value) {
+                  ThemeMode.system => S.themeSystem,
+                  ThemeMode.light => S.themeLight,
+                  ThemeMode.dark => S.themeDark,
+                },
+                icon: Icon(switch (widget.theme.value) {
+                  ThemeMode.system => Icons.brightness_auto,
+                  ThemeMode.light => Icons.light_mode,
+                  ThemeMode.dark => Icons.dark_mode,
+                }),
+                onPressed: () => setState(widget.theme.cycle),
               ),
             ],
           ),
           body: data == null
               ? const Center(child: CircularProgressIndicator())
               : tab == 0
-                  ? LineView(snapshot: data, api: api, stream: stream)
-                  : TrainList(snapshot: data, api: api, stream: stream),
+              ? LineView(snapshot: data, api: api, stream: stream)
+              : TrainList(snapshot: data, api: api, stream: stream),
           bottomNavigationBar: NavigationBar(
             selectedIndex: tab,
             onDestinationSelected: (i) => setState(() => tab = i),
@@ -90,9 +130,11 @@ class _HomePageState extends State<HomePage> {
 }
 
 void openDetail(BuildContext context, Train t, Api api, Stream<Snapshot> stream) {
-  Navigator.of(context).push(MaterialPageRoute(
-    builder: (_) => TrainDetail(initial: t, api: api, stream: stream),
-  ));
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => TrainDetail(initial: t, api: api, stream: stream),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------- line view
@@ -120,13 +162,17 @@ class LineView extends StatelessWidget {
     }
 
     Widget section(String title) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-          child: Text(title, style: Theme.of(context).textTheme.labelLarge),
-        );
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: Text(title, style: Theme.of(context).textTheme.labelLarge),
+    );
 
-    Widget station(String name, {bool first = false, bool last = false}) =>
-        StationRow(name: name, trains: byStation[name] ?? const [], first: first, last: last,
-            onTap: (t) => openDetail(context, t, api, stream));
+    Widget station(String name, {bool first = false, bool last = false}) => StationRow(
+      name: name,
+      trains: byStation[name] ?? const [],
+      first: first,
+      last: last,
+      onTap: (t) => openDetail(context, t, api, stream),
+    );
 
     // Trains between two adjacent stations, drawn on the line between their rows.
     List<Widget> gap(String a, String b) {
@@ -143,7 +189,10 @@ class LineView extends StatelessWidget {
           station(trunkStations[i], first: i == 0),
           if (i + 1 < trunkStations.length) ...gap(trunkStations[i], trunkStations[i + 1]),
         ],
-        for (final (title, branch) in [(S.towardsVuosaari, vuosaariBranch), (S.towardsMellunmaki, mellunmakiBranch)]) ...[
+        for (final (title, branch) in [
+          (S.towardsVuosaari, vuosaariBranch),
+          (S.towardsMellunmaki, mellunmakiBranch),
+        ]) ...[
           section(title),
           for (var i = 0; i < branch.length; i++) ...[
             ...gap(i == 0 ? trunkStations.last : branch[i - 1], branch[i]),
@@ -154,9 +203,13 @@ class LineView extends StatelessWidget {
           section(S.positionUnknownSection),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Wrap(spacing: 6, runSpacing: 6, children: [
-              for (final t in unknown) TrainChip(train: t, onTap: () => openDetail(context, t, api, stream)),
-            ]),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final t in unknown) TrainChip(train: t, onTap: () => openDetail(context, t, api, stream)),
+              ],
+            ),
           ),
         ],
       ],
@@ -169,26 +222,45 @@ class Legend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget item(String m) => Row(mainAxisSize: MainAxisSize.min, children: [
-          CircleAvatar(radius: 5, backgroundColor: modelColor(m)),
-          const SizedBox(width: 4),
-          Text(m, style: Theme.of(context).textTheme.bodySmall),
-        ]);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: Wrap(spacing: 14, children: [
-        item('M100'),
-        item('M200'),
-        item('M300'),
-        Text(S.legendHint,
-            style: Theme.of(context).textTheme.bodySmall),
-      ]),
+    Widget item(String m) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CircleAvatar(radius: 5, backgroundColor: modelColor(m)),
+        const SizedBox(width: 4),
+        Text(m, style: Theme.of(context).textTheme.bodySmall),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Wrap(
+            spacing: 14,
+            runSpacing: 4,
+            children: [
+              item('M100'),
+              item('M200'),
+              item('M300'),
+              Text(S.legendHint, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+        ),
+        const LaneHeader(),
+      ],
     );
   }
 }
 
 class StationRow extends StatelessWidget {
-  const StationRow({super.key, required this.name, required this.trains, required this.onTap, this.first = false, this.last = false});
+  const StationRow({
+    super.key,
+    required this.name,
+    required this.trains,
+    required this.onTap,
+    this.first = false,
+    this.last = false,
+  });
   final String name;
   final List<Train> trains;
   final void Function(Train) onTap;
@@ -198,40 +270,138 @@ class StationRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return IntrinsicHeight(
-      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(
-          width: 40,
-          child: Stack(alignment: Alignment.center, children: [
-            Positioned(
-              top: first ? 20 : 0,
-              bottom: last ? 20 : 0,
-              child: Container(width: 4, color: metroOrange),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: railWidth,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Positioned(
+                  top: first ? 20 : 0,
+                  bottom: last ? 20 : 0,
+                  child: Container(width: 4, color: metroOrange),
+                ),
+                Container(
+                  width: 12,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: metroOrange, width: 3),
+                  ),
+                ),
+              ],
             ),
-            Container(
-              width: 12,
-              height: 12,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surface,
-                shape: BoxShape.circle,
-                border: Border.all(color: metroOrange, width: 3),
-              ),
+          ),
+          SizedBox(
+            width: stationNameWidth,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Align(alignment: Alignment.centerLeft, child: Text(name)),
             ),
-          ]),
-        ),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(children: [
-              SizedBox(width: 130, child: Text(name)),
-              Expanded(
-                child: Wrap(spacing: 6, runSpacing: 4, children: [
-                  for (final t in trains) TrainChip(train: t, onTap: () => onTap(t)),
-                ]),
-              ),
-            ]),
+          ),
+          ...Lanes.of(trains, onTap),
+        ],
+      ),
+    );
+  }
+}
+
+const railWidth = 28.0;
+const stationNameWidth = 92.0;
+
+/// Splits trains into a westbound and an eastbound column.
+abstract final class Lanes {
+  static List<Widget> of(List<Train> trains, void Function(Train) onTap) => [
+    for (final west in [true, false])
+      Expanded(
+        child: LaneCell(
+          west: west,
+          child: Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final t in trains.where((t) => t.westbound == west)) TrainChip(train: t, onTap: () => onTap(t)),
+            ],
           ),
         ),
-      ]),
+      ),
+  ];
+}
+
+/// One direction's column, with a faint tint so the two directions read as separate tracks.
+class LaneCell extends StatelessWidget {
+  const LaneCell({super.key, required this.west, required this.child});
+  final bool west;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      color: west ? scheme.surfaceContainerLow : scheme.surfaceContainerHigh,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      alignment: Alignment.centerLeft,
+      child: child,
+    );
+  }
+}
+
+class LaneHeader extends StatelessWidget {
+  const LaneHeader({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    Widget head(bool west) => Expanded(
+      child: LaneCell(
+        west: west,
+        child: Row(
+          children: [
+            DirectionIcon(west: west, size: 20),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(west ? S.westbound : S.eastbound, style: text.labelLarge),
+                  Text(west ? S.westboundEnds : S.eastboundEnds, style: text.bodySmall),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return Row(
+      children: [
+        const SizedBox(width: railWidth + stationNameWidth),
+        head(true),
+        head(false),
+      ],
+    );
+  }
+}
+
+/// Up arrow for westbound (towards Kivenlahti / Tapiola), down for eastbound.
+class DirectionIcon extends StatelessWidget {
+  const DirectionIcon({super.key, required this.west, this.size = 16});
+  final bool west;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: EdgeInsets.all(size * 0.12),
+      decoration: BoxDecoration(color: scheme.inverseSurface, shape: BoxShape.circle),
+      child: Icon(
+        west ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+        size: size * 0.76,
+        color: scheme.onInverseSurface,
+      ),
     );
   }
 }
@@ -244,17 +414,17 @@ class GapRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return IntrinsicHeight(
-      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(width: 40, child: Center(child: Container(width: 4, color: metroOrange))),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 4, 0, 4),
-            child: Wrap(spacing: 6, runSpacing: 4, children: [
-              for (final t in trains) TrainChip(train: t, onTap: () => onTap(t)),
-            ]),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: railWidth,
+            child: Center(child: Container(width: 4, color: metroOrange)),
           ),
-        ),
-      ]),
+          const SizedBox(width: stationNameWidth),
+          ...Lanes.of(trains, onTap),
+        ],
+      ),
     );
   }
 }
@@ -270,8 +440,10 @@ class ShiftBadge extends StatelessWidget {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: fontSize * 0.6, vertical: fontSize * 0.15),
       decoration: BoxDecoration(color: modelColor(train.model), borderRadius: BorderRadius.circular(fontSize)),
-      child: Text(train.shortLabel,
-          style: TextStyle(color: Colors.white, fontSize: fontSize, fontWeight: FontWeight.w600)),
+      child: Text(
+        train.shortLabel,
+        style: TextStyle(color: Colors.white, fontSize: fontSize, fontWeight: FontWeight.w600),
+      ),
     );
   }
 }
@@ -302,19 +474,35 @@ class TrainChip extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(6, 3, 8, 3),
+        padding: const EdgeInsets.fromLTRB(3, 3, 6, 3),
         decoration: BoxDecoration(
           color: c.withValues(alpha: 0.15),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: c),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(train.westbound ? '↑' : '↓', style: const TextStyle(fontSize: 12)),
-          const SizedBox(width: 4),
-          ShiftBadge(train: train, fontSize: 11),
-          const SizedBox(width: 4),
-          Text(train.id, style: const TextStyle(fontSize: 12)),
-        ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ShiftBadge(train: train, fontSize: 11),
+                const SizedBox(width: 3),
+                Text(train.id, style: const TextStyle(fontSize: 11)),
+              ],
+            ),
+            // The lane already shows the direction, so the chip only needs the time.
+            if (train.secondsToNext(DateTime.now()) case final secs?)
+              Padding(
+                padding: const EdgeInsets.only(left: 2, top: 1),
+                child: Text(
+                  S.eta(secs),
+                  style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -338,34 +526,54 @@ class _TrainListState extends State<TrainList> {
   @override
   Widget build(BuildContext context) {
     final trains = widget.snapshot.trains.where((t) => model == null || t.model == model).toList();
-    return Column(children: [
-      Padding(
-        padding: const EdgeInsets.all(8),
-        child: Wrap(spacing: 8, children: [
-          for (final m in [null, 'M100', 'M200', 'M300'])
-            ChoiceChip(
-              label: Text(m ?? S.filterAll),
-              selected: model == m,
-              onSelected: (_) => setState(() => model = m),
-            ),
-        ]),
-      ),
-      Expanded(
-        child: ListView.separated(
-          itemCount: trains.length,
-          separatorBuilder: (_, _) => const Divider(height: 1),
-          itemBuilder: (context, i) {
-            final t = trains[i];
-            return ListTile(
-              leading: SizedBox(width: 56, child: Align(alignment: Alignment.centerLeft, child: ShiftBadge(train: t, fontSize: 15))),
-              title: Text(locationAndNext(t)),
-              subtitle: Text('${t.model} ${S.heading(t.headsign)}'),
-              onTap: () => openDetail(context, t, widget.api, widget.stream),
-            );
-          },
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: Wrap(
+            spacing: 8,
+            children: [
+              for (final m in [null, 'M100', 'M200', 'M300'])
+                ChoiceChip(
+                  label: Text(m ?? S.filterAll),
+                  selected: model == m,
+                  onSelected: (_) => setState(() => model = m),
+                ),
+            ],
+          ),
         ),
-      ),
-    ]);
+        Expanded(
+          child: ListView.separated(
+            itemCount: trains.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (context, i) {
+              final t = trains[i];
+              return ListTile(
+                leading: SizedBox(
+                  width: 56,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: ShiftBadge(train: t, fontSize: 15),
+                  ),
+                ),
+                title: Text(locationAndNext(t)),
+                subtitle: Text('${t.model} ${S.heading(t.headsign)}'),
+                trailing: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    DirectionIcon(west: t.westbound, size: 22),
+                    if (t.secondsToNext(DateTime.now()) case final secs?)
+                      Padding(padding: const EdgeInsets.only(top: 2), child: Text(S.eta(secs))),
+                  ],
+                ),
+                onTap: () => openDetail(context, t, widget.api, widget.stream),
+              );
+            },
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -391,50 +599,65 @@ class TrainDetail extends StatelessWidget {
         final t = live ?? initial;
         final text = Theme.of(context).textTheme;
         Widget row(String k, String v) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(children: [
-                Expanded(child: Text(k, style: TextStyle(color: Theme.of(context).hintColor))),
-                Text(v),
-              ]),
-            );
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(k, style: TextStyle(color: Theme.of(context).hintColor)),
+              ),
+              Text(v),
+            ],
+          ),
+        );
         return Scaffold(
           appBar: AppBar(
-            title: Row(children: [
-              ShiftBadge(train: t, fontSize: 18),
-              const SizedBox(width: 12),
-              Text(t.shift != null ? S.shiftTitle(t.shift!) : S.trainTitle(t.id)),
-            ]),
-          ),
-          body: ListView(padding: const EdgeInsets.all(16), children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(t.unitsLabel, style: text.headlineMedium),
-                  const SizedBox(height: 8),
-                  Wrap(spacing: 8, children: [
-                    Chip(
-                      avatar: CircleAvatar(backgroundColor: modelColor(t.model), radius: 6),
-                      label: Text(t.model),
-                    ),
-                    Chip(label: Text(t.route)),
-                  ]),
-                ]),
-              ),
+            title: Row(
+              children: [
+                ShiftBadge(train: t, fontSize: 18),
+                const SizedBox(width: 12),
+                Text(t.shift != null ? S.shiftTitle(t.shift!) : S.trainTitle(t.id)),
+              ],
             ),
-            if (live == null)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text(S.notInFeed),
+          ),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(t.unitsLabel, style: text.headlineMedium),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          Chip(
+                            avatar: CircleAvatar(backgroundColor: modelColor(t.model), radius: 6),
+                            label: Text(t.model),
+                          ),
+                          Chip(label: Text(t.route)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            row(S.shiftNumber, t.shift?.toString() ?? S.shiftNotReported),
-            row(S.direction, t.headsign),
-            row(S.location, locationText(t)),
-            row(S.nextStationLabel, t.position?.nextStation ?? S.unknown),
-            row(S.speed, t.speed == null ? '–' : S.kmh((t.speed! * 3.6).round())),
-            row(S.tripStart, t.start),
-            row(S.lastSeen, t.lastSeen == null ? '–' : S.ago(ago(t.lastSeen!))),
-          ]),
+              if (live == null) const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text(S.notInFeed)),
+              row(S.shiftNumber, t.shift?.toString() ?? S.shiftNotReported),
+              row(S.direction, '${t.westbound ? S.westbound : S.eastbound} · ${t.headsign}'),
+              row(S.location, locationText(t)),
+              row(S.nextStationLabel, t.position?.nextStation ?? S.unknown),
+              row(S.etaLabel, switch (t.secondsToNext(DateTime.now())) {
+                final s? => S.eta(s),
+                null => '–',
+              }),
+              row(S.speed, t.speed == null ? '–' : S.kmh((t.speed! * 3.6).round())),
+              row(S.tripStart, t.start),
+              row(S.lastSeen, t.lastSeen == null ? '–' : S.ago(ago(t.lastSeen!))),
+            ],
+          ),
         );
       },
     );
