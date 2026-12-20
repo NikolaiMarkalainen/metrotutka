@@ -102,7 +102,7 @@ The app should provide a **"tag this train"** action: tap a train, enter the shi
 
 Things to verify while collecting mappings:
 
-- [~] `line` stays constant for a train through turnarounds at the end of the line. There is one positive example so far. A planned one-hour log was cut short at about 8 minutes (2026-12-20, 16:52–17:00, 15,442 messages, saved as `data/samples/hfp_metro_2026-12-20_1652-1700.txt`). In it, units 141+163 turned at Mellunmäki: their trip changed from M2 dir 1, start 16:16, to dir 2, start 16:57, and they kept `line` 15. No other train turned around during the capture. In that window, `line` values ranged from 1 to 21. Repeat this check with a longer capture.
+- [~] `line` stays constant for a train through turnarounds at the end of the line. There is one positive example so far. A planned one-hour log was cut short at about 8 minutes (2026-12-20, 16:52–17:00, 15,442 messages, saved as `data/samples/hfp_metro_2026-12-20_1652-1700.txt`). In it, units 141+163 turned at Mellunmäki: their trip changed from M2 dir 1, start 16:16, to dir 2, start 16:57, and they kept `line` 15. No other train turned around during the capture. In that window, `line` values ranged from 1 to 21. When the backend ran at about 17:08, two more trains showed the same thing: 117+119 kept `line` 9 after reversing from Vuosaari-bound to Kivenlahti-bound, and 129+157 kept `line` 1 after reversing from Mellunmäki-bound to Tapiola-bound. That makes three for three. Still, confirm across a full day.
 - [ ] Mappings repeat week to week, so (Su, 9) means the same shift every Sunday.
 - [ ] Whether weekday, Saturday and Sunday need separate tables. This is likely.
 - [ ] Whether the holiday or new timetable periods renumber `line`.
