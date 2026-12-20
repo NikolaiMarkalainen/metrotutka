@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
+import 'location.dart';
 import 'models.dart';
 import 'position.dart';
 import 'stations.g.dart';
@@ -13,7 +14,7 @@ import 'strings.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
-  runApp(MetrotutkaApp(theme: ThemeController(prefs)));
+  runApp(MetrotutkaApp(theme: ThemeController(prefs), location: UserLocation(prefs)));
 }
 
 /// Light / dark / follow-system choice, remembered between launches.
@@ -51,8 +52,9 @@ Color modelTextColor(String model) =>
     ThemeData.estimateBrightnessForColor(modelColor(model)) == Brightness.light ? Colors.black : Colors.white;
 
 class MetrotutkaApp extends StatelessWidget {
-  const MetrotutkaApp({super.key, required this.theme});
+  const MetrotutkaApp({super.key, required this.theme, required this.location});
   final ThemeController theme;
+  final UserLocation location;
 
   @override
   Widget build(BuildContext context) {
@@ -71,15 +73,16 @@ class MetrotutkaApp extends StatelessWidget {
         themeMode: mode,
         theme: ThemeData(colorSchemeSeed: metroOrange, useMaterial3: true),
         darkTheme: ThemeData(colorSchemeSeed: metroOrange, brightness: Brightness.dark, useMaterial3: true),
-        home: HomePage(theme: theme),
+        home: HomePage(theme: theme, location: location),
       ),
     );
   }
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.theme});
+  const HomePage({super.key, required this.theme, required this.location});
   final ThemeController theme;
+  final UserLocation location;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -93,14 +96,27 @@ class _HomePageState extends State<HomePage> {
   /// Shift search, shared by both tabs so a search carries over when switching.
   final search = TextEditingController();
 
+  /// Bumped to ask the line view to scroll to the nearest station.
+  int jumpToNearest = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.location.addListener(_onLocation);
+  }
+
+  void _onLocation() => setState(() {});
+
   @override
   void dispose() {
+    widget.location.removeListener(_onLocation);
     search.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final location = widget.location;
     return StreamBuilder<Snapshot>(
       stream: stream,
       builder: (context, snap) {
@@ -110,6 +126,11 @@ class _HomePageState extends State<HomePage> {
             title: const Text(S.appTitle),
             actions: [
               Center(child: Text(data == null ? S.connecting : S.trainCount(data.trains.length))),
+              IconButton(
+                tooltip: location.enabled ? S.hideLocation : S.showLocation,
+                icon: Icon(location.enabled ? Icons.my_location : Icons.location_searching),
+                onPressed: location.toggle,
+              ),
               IconButton(
                 tooltip: switch (widget.theme.value) {
                   ThemeMode.system => S.themeSystem,
@@ -130,9 +151,24 @@ class _HomePageState extends State<HomePage> {
               : Column(
                   children: [
                     ShiftSearchField(controller: search, onChanged: () => setState(() {})),
+                    if (location.enabled)
+                      LocationBanner(
+                        location: location,
+                        onTap: () => setState(() {
+                          tab = 0;
+                          jumpToNearest++;
+                        }),
+                      ),
                     Expanded(
                       child: tab == 0
-                          ? LineView(snapshot: data, api: api, stream: stream, query: search.text.trim())
+                          ? LineView(
+                              snapshot: data,
+                              api: api,
+                              stream: stream,
+                              query: search.text.trim(),
+                              nearest: location.nearest?.station,
+                              jumpToNearest: jumpToNearest,
+                            )
                           : TrainList(snapshot: data, api: api, stream: stream, query: search.text.trim()),
                     ),
                   ],
@@ -206,6 +242,54 @@ class ShiftNotFound extends StatelessWidget {
   }
 }
 
+/// Status of the user's own location: the nearest station, or why there is none.
+class LocationBanner extends StatelessWidget {
+  const LocationBanner({super.key, required this.location, required this.onTap});
+  final UserLocation location;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final n = location.nearest;
+    final text = switch (location.status) {
+      LocationStatus.on when n != null => S.nearestStation(n.station, S.distance(n.meters)),
+      LocationStatus.denied => S.locationDenied,
+      LocationStatus.serviceOff => S.locationServiceOff,
+      LocationStatus.failed => S.locationFailed,
+      _ => S.locating,
+    };
+    final ok = location.status == LocationStatus.on && n != null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      child: Material(
+        color: ok ? scheme.primaryContainer : scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: ok ? onTap : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              children: [
+                Icon(
+                  ok ? Icons.person_pin_circle : Icons.location_searching,
+                  size: 20,
+                  color: ok ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(text, style: TextStyle(color: ok ? scheme.onPrimaryContainer : scheme.onSurfaceVariant)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 void openDetail(BuildContext context, Train t, Api api, Stream<Snapshot> stream) {
   Navigator.of(context).push(
     MaterialPageRoute(
@@ -217,13 +301,27 @@ void openDetail(BuildContext context, Train t, Api api, Stream<Snapshot> stream)
 // ---------------------------------------------------------------- line view
 
 class LineView extends StatefulWidget {
-  const LineView({super.key, required this.snapshot, required this.api, required this.stream, this.query = ''});
+  const LineView({
+    super.key,
+    required this.snapshot,
+    required this.api,
+    required this.stream,
+    this.query = '',
+    this.nearest,
+    this.jumpToNearest = 0,
+  });
   final Snapshot snapshot;
   final Api api;
   final Stream<Snapshot> stream;
 
   /// Shift search: when set, only matching trains are drawn and the view scrolls to the best match.
   final String query;
+
+  /// The station nearest to the user, marked on the line. Null when location is off.
+  final String? nearest;
+
+  /// Changes when the user asks to see their nearest station.
+  final int jumpToNearest;
 
   @override
   State<LineView> createState() => _LineViewState();
@@ -235,20 +333,36 @@ class _LineViewState extends State<LineView> {
   /// The query the view last scrolled for, so it scrolls once per search, not on every live update.
   String scrolledFor = '';
 
+  final nearestKey = GlobalKey();
+
+  /// Scroll to the nearest station when it first becomes known, and when asked again.
+  String? shownNearest;
+  int handledJump = 0;
+
+  void _scrollTo(GlobalKey key) => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final ctx = key.currentContext;
+    if (ctx != null && ctx.mounted) {
+      Scrollable.ensureVisible(ctx, alignment: 0.3, duration: const Duration(milliseconds: 300));
+    }
+  });
+
   @override
   Widget build(BuildContext context) {
     final api = widget.api, stream = widget.stream, query = widget.query;
+    final nearest = widget.nearest;
+    if (nearest == null) {
+      shownNearest = null;
+    } else if (query.isEmpty && (shownNearest == null || handledJump != widget.jumpToNearest)) {
+      shownNearest = nearest;
+      handledJump = widget.jumpToNearest;
+      _scrollTo(nearestKey);
+    }
     final matches = searchShift(widget.snapshot.trains, query);
     final focusId = query.isEmpty || matches.isEmpty ? null : matches.first.id;
     if (query.isEmpty) scrolledFor = '';
     if (focusId != null && scrolledFor != query) {
       scrolledFor = query;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final ctx = focusKey.currentContext;
-        if (ctx != null && ctx.mounted) {
-          Scrollable.ensureVisible(ctx, alignment: 0.3, duration: const Duration(milliseconds: 300));
-        }
-      });
+      _scrollTo(focusKey);
     }
     Key? chipKey(Train t) => t.id == focusId ? focusKey : null;
 
@@ -272,7 +386,9 @@ class _LineViewState extends State<LineView> {
     );
 
     Widget station(String name, {bool first = false, bool last = false}) => StationRow(
+      key: name == nearest ? nearestKey : null,
       name: name,
+      isNearest: name == nearest,
       trains: byStation[name] ?? const [],
       first: first,
       last: last,
@@ -381,8 +497,12 @@ class StationRow extends StatelessWidget {
     this.first = false,
     this.last = false,
     this.chipKey,
+    this.isNearest = false,
   });
   final String name;
+
+  /// The station nearest to the user.
+  final bool isNearest;
   final List<Train> trains;
   final void Function(Train) onTap;
   final Key? Function(Train)? chipKey;
@@ -405,15 +525,18 @@ class StationRow extends StatelessWidget {
                   bottom: last ? 20 : 0,
                   child: Container(width: 4, color: metroOrange),
                 ),
-                Container(
-                  width: 12,
-                  height: 12,
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surface,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: metroOrange, width: 3),
+                if (isNearest)
+                  Icon(Icons.person_pin_circle, size: 26, color: Theme.of(context).colorScheme.primary)
+                else
+                  Container(
+                    width: 12,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surface,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: metroOrange, width: 3),
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -421,7 +544,15 @@ class StationRow extends StatelessWidget {
             width: stationNameWidth,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Align(alignment: Alignment.centerLeft, child: Text(name)),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  name,
+                  style: isNearest
+                      ? TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)
+                      : null,
+                ),
+              ),
             ),
           ),
           ...Lanes.of(trains, onTap, chipKey),

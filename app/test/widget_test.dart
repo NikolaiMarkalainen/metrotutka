@@ -30,6 +30,27 @@ Train train({required String route, required String headsign, required (double, 
 }
 
 void main() {
+  test('nearest station to a point', () {
+    final (lat, lon) = stationCoords['Kamppi']!;
+    final at = nearestStation(lat, lon);
+    expect(at.station, 'Kamppi');
+    expect(at.meters, lessThan(1));
+
+    // A little east of Rautatientori, still closest to it.
+    final (rLat, rLon) = stationCoords['Rautatientori']!;
+    final near = nearestStation(rLat, rLon + 0.002);
+    expect(near.station, 'Rautatientori');
+    expect(near.meters, closeTo(111, 15));
+
+    // Kamppi to Rautatientori is about 0.6 km.
+    expect(metersBetween(lat, lon, rLat, rLon), inInclusiveRange(500, 800));
+  });
+
+  test('distance text uses Finnish decimal comma', () {
+    expect(S.distance(347), '350 m');
+    expect(S.distance(1240), '1,2 km');
+  });
+
   test('shift search: exact match first, then prefix matches, unknown shifts never match', () {
     final at = stationCoords['Kamppi']!;
     final trains = [
@@ -106,7 +127,11 @@ void main() {
 
   test('missing coordinates give no position', () {
     final t = Train.fromJson({
-      'units': [302], 'model': 'M300', 'route': 'M1', 'direction': '1', 'headsign': 'Vuosaari',
+      'units': [302],
+      'model': 'M300',
+      'route': 'M1',
+      'direction': '1',
+      'headsign': 'Vuosaari',
       'start': '16:32',
     });
     expect(t.position, isNull);

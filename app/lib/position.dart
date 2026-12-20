@@ -96,3 +96,28 @@ TrackPosition? locate({required String route, required double? lat, required dou
 }
 
 double _dist((double, double) p, (double, double) q) => math.sqrt(math.pow(p.$1 - q.$1, 2) + math.pow(p.$2 - q.$2, 2));
+
+/// The station nearest to a point, with the straight-line distance in metres.
+/// Used for the user's own location; the location never leaves the device.
+({String station, double meters}) nearestStation(double lat, double lon) {
+  String? best;
+  var bestM = double.infinity;
+  for (final MapEntry(key: name, value: (sLat, sLon)) in stationCoords.entries) {
+    final m = metersBetween(lat, lon, sLat, sLon);
+    if (m < bestM) {
+      bestM = m;
+      best = name;
+    }
+  }
+  return (station: best!, meters: bestM);
+}
+
+/// Great-circle distance in metres (haversine).
+double metersBetween(double lat1, double lon1, double lat2, double lon2) {
+  const r = 6371000.0;
+  double rad(double d) => d * math.pi / 180;
+  final dLat = rad(lat2 - lat1), dLon = rad(lon2 - lon1);
+  final a =
+      math.pow(math.sin(dLat / 2), 2) + math.cos(rad(lat1)) * math.cos(rad(lat2)) * math.pow(math.sin(dLon / 2), 2);
+  return 2 * r * math.asin(math.sqrt(a));
+}
