@@ -36,20 +36,18 @@ class ThemeController extends ValueNotifier<ThemeMode> {
 
 const metroOrange = Color(0xFFFF6319);
 
-/// Model colours: M100 white, M200 green, M300 orange.
+/// Model colours: three muted, clearly different hues, none near the orange line
+/// colour, readable with white text in both themes and distinct for red-green colour blindness.
 Color modelColor(String model) => switch (model) {
-  'M100' => Colors.white,
-  'M200' => const Color(0xFF13A538), // green
-  'M300' => const Color(0xFFF28C00), // orange, a little more amber than the line colour
+  'M100' => const Color(0xFF546E7A), // slate blue-grey: the oldest trains
+  'M200' => const Color(0xFF00897B), // teal
+  'M300' => const Color(0xFF5E35B1), // deep violet: the newest trains
   _ => Colors.black54,
 };
 
 /// Readable text on a model-coloured fill.
 Color modelTextColor(String model) =>
     ThemeData.estimateBrightnessForColor(modelColor(model)) == Brightness.light ? Colors.black : Colors.white;
-
-/// Edge for model-coloured shapes. White (M100) gets a grey edge so it shows on a light background.
-Color modelEdgeColor(String model) => model == 'M100' ? Colors.grey : modelColor(model);
 
 class MetrotutkaApp extends StatelessWidget {
   const MetrotutkaApp({super.key, required this.theme});
@@ -449,7 +447,7 @@ class ShiftBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: modelColor(train.model),
         borderRadius: BorderRadius.circular(fontSize),
-        border: Border.all(color: modelEdgeColor(train.model)),
+        border: Border.all(color: modelColor(train.model)),
       ),
       child: Text(
         train.shortLabel,
@@ -489,7 +487,7 @@ class TrainChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: c.withValues(alpha: 0.15),
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: modelEdgeColor(train.model)),
+          border: Border.all(color: modelColor(train.model)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -688,7 +686,7 @@ class ModelDot extends StatelessWidget {
     decoration: BoxDecoration(
       color: modelColor(model),
       shape: BoxShape.circle,
-      border: Border.all(color: modelEdgeColor(model)),
+      border: Border.all(color: modelColor(model)),
     ),
   );
 }
