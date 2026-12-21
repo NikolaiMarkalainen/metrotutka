@@ -47,6 +47,11 @@ class ThemeController extends ValueNotifier<ThemeMode> {
   static const _key = 'themeMode';
   final SharedPreferences _prefs;
 
+  void set(ThemeMode mode) {
+    value = mode;
+    _prefs.setString(_key, mode.name);
+  }
+
   /// System -> light -> dark -> system.
   void cycle() {
     value = switch (value) {
@@ -103,6 +108,12 @@ class ModelColors extends ChangeNotifier {
   static String _key(String model) => 'modelColor.$model';
 
   Color of(String model) => _chosen[model] ?? defaults[model] ?? Colors.black54;
+
+  /// The Finnish name of [model]'s colour, as shown in the picker.
+  String nameOf(String model) {
+    final i = choices.indexOf(of(model));
+    return i < 0 ? '' : S.colorNames[i];
+  }
 
   bool get isDefault => _chosen.isEmpty;
 
@@ -255,7 +266,15 @@ class _HomePageState extends State<HomePage> {
               ),
             ],
           ),
-          body: data == null
+          body: tab == 2
+              ? SettingsView(
+                  theme: widget.theme,
+                  location: location,
+                  nextTrains: widget.nextTrains,
+                  backend: data?.backend,
+                  release: newerRelease(data?.app, appBuild),
+                )
+              : data == null
               ? const Center(child: CircularProgressIndicator())
               : Column(
                   children: [
@@ -309,6 +328,7 @@ class _HomePageState extends State<HomePage> {
             destinations: const [
               NavigationDestination(icon: Icon(Icons.linear_scale), label: S.tabLine),
               NavigationDestination(icon: Icon(Icons.list), label: S.tabTrains),
+              NavigationDestination(icon: Icon(Icons.settings_outlined), label: S.tabSettings),
             ],
           ),
         );
@@ -1911,6 +1931,113 @@ class ColorSwatchButton extends StatelessWidget {
             child: selected ? Icon(Icons.check, color: onColor, size: 22) : null,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The settings tab: theme, model colours, own location, the next-trains bar,
+/// and the app version. Every choice is saved on the phone.
+class SettingsView extends StatelessWidget {
+  const SettingsView({
+    super.key,
+    required this.theme,
+    required this.location,
+    required this.nextTrains,
+    this.backend,
+    this.release,
+  });
+  final ThemeController theme;
+  final UserLocation location;
+  final SavedFlag nextTrains;
+  final String? backend;
+
+  /// A newer published version, if there is one.
+  final AppRelease? release;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    Widget heading(String title) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+      child: Text(title, style: text.titleSmall?.copyWith(color: scheme.primary)),
+    );
+    return ListenableBuilder(
+      listenable: Listenable.merge([theme, location, nextTrains, modelColors]),
+      builder: (context, _) => ListView(
+        children: [
+          heading(S.settingsLook),
+          for (final (mode, label, icon) in const [
+            (ThemeMode.system, S.themeAuto, Icons.brightness_auto),
+            (ThemeMode.light, S.themeLightShort, Icons.light_mode_outlined),
+            (ThemeMode.dark, S.themeDarkShort, Icons.dark_mode_outlined),
+          ])
+            ListTile(
+              key: ValueKey('settingsTheme-${mode.name}'),
+              leading: Icon(icon),
+              title: Text(label),
+              trailing: theme.value == mode ? Icon(Icons.check, color: scheme.primary) : null,
+              selected: theme.value == mode,
+              onTap: () => theme.set(mode),
+            ),
+          heading(S.settingsColors),
+          for (final m in ModelColors.models)
+            ListTile(
+              key: ValueKey('settingsColor-$m'),
+              leading: ModelDot(model: m, radius: 12),
+              title: Text(m),
+              subtitle: Text(modelColors.nameOf(m)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => showModelColor(context, m),
+            ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: TextButton(
+                onPressed: modelColors.isDefault ? null : modelColors.reset,
+                child: const Text(S.resetColors),
+              ),
+            ),
+          ),
+          heading(S.location),
+          SwitchListTile(
+            key: const ValueKey('settingsLocation'),
+            title: const Text(S.showLocation),
+            subtitle: const Text(S.locationPrivacy),
+            value: location.enabled,
+            onChanged: (_) => location.toggle(),
+          ),
+          SwitchListTile(
+            key: const ValueKey('settingsNextTrains'),
+            title: const Text(S.showNextTrains),
+            subtitle: const Text(S.nextTrainsHint),
+            value: nextTrains.value,
+            onChanged: location.enabled ? (_) => nextTrains.toggle() : null,
+          ),
+          heading(S.settingsAbout),
+          if (release case final r?)
+            ListTile(
+              leading: const Icon(Icons.system_update),
+              title: Text(S.updateAvailable(r.version)),
+              trailing: FilledButton.tonal(
+                onPressed: () => launchUrl(Uri.parse(r.url), mode: LaunchMode.externalApplication),
+                child: const Text(S.download),
+              ),
+            ),
+          ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: const Text(S.appTitle),
+            subtitle: Text(S.versionInfo(appBuild.isEmpty ? S.devBuild : '$appVersion ($appBuild)', backend)),
+          ),
+          const ListTile(
+            leading: Icon(Icons.dataset_outlined),
+            title: Text(S.dataSource),
+            subtitle: Text(S.dataSourceDetail),
+          ),
+          const SizedBox(height: 24),
+        ],
       ),
     );
   }

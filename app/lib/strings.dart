@@ -8,6 +8,7 @@ abstract final class S {
   // Navigation
   static const tabLine = 'Linja';
   static const tabTrains = 'Junat';
+  static const tabSettings = 'Asetukset';
 
   // Line view
   static const towardsVuosaari = 'M1 → Vuosaari';
@@ -110,6 +111,19 @@ abstract final class S {
   static const themeSystem = 'Teema: järjestelmän mukaan';
   static const themeLight = 'Teema: vaalea';
   static const themeDark = 'Teema: tumma';
+  static const themeAuto = 'Puhelimen mukaan';
+  static const themeLightShort = 'Vaalea';
+  static const themeDarkShort = 'Tumma';
+
+  // Settings tab
+  static const settingsLook = 'Teema';
+  static const settingsColors = 'Junamallien värit';
+  static const settingsAbout = 'Tietoja';
+  static const resetColors = 'Palauta kaikki oletusvärit';
+  static const locationPrivacy = 'Sijaintisi pysyy puhelimessa, eikä sitä lähetetä minnekään.';
+  static const nextTrainsHint = 'Lähimmän asemasi seuraavat junat näytön yläosassa.';
+  static const dataSource = 'Tiedot: HSL';
+  static const dataSourceDetail = 'Reaaliaikainen sijaintidata ja aikataulut, HSL:n avoin data (CC BY 4.0).';
 
   // Time
   static String secondsShort(int s) => '$s s';

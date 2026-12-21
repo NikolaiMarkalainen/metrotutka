@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:metrotutka/api.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:metrotutka/location.dart';
 import 'package:metrotutka/main.dart';
 import 'package:metrotutka/models.dart';
 import 'package:metrotutka/position.dart';
@@ -34,6 +35,44 @@ Train train({required String route, required String headsign, required (double, 
 }
 
 void main() {
+  testWidgets('settings tab sets the theme, opens a model colour and shows the version', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    modelColors = ModelColors(prefs);
+    final theme = ThemeController(prefs);
+    final nextTrains = SavedFlag(prefs, 'showNextTrains', initial: true);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SettingsView(theme: theme, location: UserLocation(prefs), nextTrains: nextTrains, backend: 'abc1234'),
+        ),
+      ),
+    );
+    await tester.tap(find.text(S.themeDarkShort));
+    await tester.pump();
+    expect(theme.value, ThemeMode.dark);
+    expect(ThemeController(prefs).value, ThemeMode.dark); // remembered
+
+    expect(find.text(S.colorNames[2]), findsOneWidget); // M300 violet
+    await tester.tap(find.byKey(const ValueKey('settingsColor-M300')));
+    await tester.pumpAndSettle();
+    expect(find.text(S.modelColorTitle('M300')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('M300-9')));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(10, 10)); // close the sheet
+    await tester.pumpAndSettle();
+    expect(find.text(S.colorNames[9]), findsOneWidget); // row shows the new colour
+
+    // Location is off, so the next-trains switch can't be used.
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('settingsNextTrains')), 100);
+    final sw = tester.widget<SwitchListTile>(find.byKey(const ValueKey('settingsNextTrains')));
+    expect(sw.onChanged, isNull);
+
+    await tester.scrollUntilVisible(find.textContaining('abc1234'), 100);
+    expect(find.textContaining('abc1234'), findsOneWidget);
+    modelColors = ModelColors();
+  });
+
   test('model colours are remembered between launches and can be reset', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
