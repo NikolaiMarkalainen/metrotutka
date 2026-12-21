@@ -92,8 +92,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Metrotutka $APP_VERSION (build $APP_BUILD) for Android, a live map of the Helsinki metro.
+
+          **Install**
+          1. On your Android phone, download **metrotutka-$APP_VERSION-$APP_BUILD.apk** from *Assets* below.
+          2. Open the downloaded file. The first time, Android asks you to allow installing apps from this source (your browser or file manager): allow it, then go back and tap *Install*.
+          3. Open Metrotutka. To see the next trains at your nearest station, tap the location button and allow location. Your location stays on your phone.
+
+          **Update**: install a newer release the same way; it replaces the old version and keeps your settings.
+
+          The app itself is in Finnish. Built from commit ${GITHUB_SHA::7}.
+          EOF
           gh release create "app-$APP_VERSION-$APP_BUILD" "../out/metrotutka-$APP_VERSION-$APP_BUILD.apk" \
             --target "$GITHUB_SHA" \
             --title "Metrotutka $APP_VERSION ($APP_BUILD)" \
             --latest \
-            --notes "Lataa alta tiedosto metrotutka-$APP_VERSION-$APP_BUILD.apk Android-puhelimeen ja avaa se. Puhelin voi pyytää lupaa asentaa sovelluksia tuntemattomista lähteistä. Uusi versio asentuu vanhan päälle."
+            --notes-file "$RUNNER_TEMP/notes.md"
