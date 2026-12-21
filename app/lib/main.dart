@@ -19,13 +19,16 @@ Future<void> main() async {
   final prefs = await SharedPreferences.getInstance();
   modelColors = ModelColors(prefs);
   stationNames = StationNames(prefs);
+  final location = UserLocation(prefs);
   runApp(
     MetrotutkaApp(
       theme: ThemeController(prefs),
-      location: UserLocation(prefs),
+      location: location,
       nextTrains: SavedFlag(prefs, 'showNextTrains', initial: true),
     ),
   );
+  // Once the first screen is up, so the permission dialog has a window to show over.
+  WidgetsBinding.instance.addPostFrameCallback((_) => location.askOnLaunch());
 }
 
 /// Light / dark / follow-system choice, remembered between launches.

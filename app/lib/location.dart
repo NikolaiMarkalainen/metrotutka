@@ -27,6 +27,15 @@ class UserLocation extends ChangeNotifier {
 
   Future<void> toggle() => enabled ? turnOff() : turnOn();
 
+  /// At launch, if the user has never chosen: ask for location permission
+  /// straight away. A refusal turns it off quietly, so no warning shows and
+  /// we don't ask again; it can be turned on later in Asetukset.
+  Future<void> askOnLaunch() async {
+    if (_prefs.getBool(_key) != null) return;
+    await turnOn();
+    if (status == LocationStatus.denied) await turnOff();
+  }
+
   Future<void> turnOn() async {
     _set(LocationStatus.locating);
     await _prefs.setBool(_key, true);
