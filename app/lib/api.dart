@@ -17,6 +17,11 @@ const backendUrl = String.fromEnvironment('BACKEND_URL', defaultValue: 'http://1
 /// Empty for a local backend without a key.
 const appKey = String.fromEnvironment('APP_KEY');
 
+/// App version and build number, set at build time (tools/build_apk.sh and the
+/// GitHub build). Empty in development runs.
+const appVersion = String.fromEnvironment('APP_VERSION');
+const appBuild = String.fromEnvironment('APP_BUILD');
+
 Map<String, String> get _keyHeaders => appKey.isEmpty ? const {} : {'x-app-key': appKey};
 
 class Api {

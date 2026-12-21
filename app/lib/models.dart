@@ -281,14 +281,18 @@ Arrival? nextArrival(
 }
 
 class Snapshot {
-  Snapshot(this.generatedAt, this.trains, [this.alerts = const []]);
+  Snapshot(this.generatedAt, this.trains, [this.alerts = const [], this.backend]);
   final DateTime generatedAt;
   final List<Train> trains;
   final List<ServiceAlert> alerts;
+
+  /// The commit the backend was built from.
+  final String? backend;
 
   factory Snapshot.fromJson(Map<String, dynamic> j) => Snapshot(
     DateTime.parse(j['generated_at'] as String),
     (j['trains'] as List).map((t) => Train.fromJson(t as Map<String, dynamic>)).toList(),
     ((j['alerts'] as List?) ?? const []).map((a) => ServiceAlert.fromJson(a as Map<String, dynamic>)).toList(),
+    j['backend'] as String?,
   );
 }

@@ -69,6 +69,10 @@ abstract final class S {
   static const arrivalsHint =
       'Liikkeellä olevien junien aika on arvio niiden sijainnista. Aikataulu = juna ei vielä liikenteessä, aika HSL:n aikataulusta.';
   static const scheduled = 'Aikataulu';
+
+  /// App version (build) and backend commit, numbers only.
+  static String versionInfo(String app, String? backend) => '$app · ${backend ?? '?'}';
+  static const devBuild = 'kehitysversio';
   static String showMore(int left) => 'Näytä lisää ($left)';
   static const endOfDay = 'Ei enempää junia tänään.';
   static String stationArrivals(String station) => 'Näytä saapuvat junat: $station';

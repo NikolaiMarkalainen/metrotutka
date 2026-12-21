@@ -78,7 +78,8 @@ jobs:
           name=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
           build=$(git rev-list --count HEAD)
           flutter build apk --release --dart-define-from-file=config.local.json \
-            --build-name="$name" --build-number="$build"
+            --build-name="$name" --build-number="$build" \
+            --dart-define=APP_VERSION="$name" --dart-define=APP_BUILD="$build"
           mkdir -p ../out
           cp build/app/outputs/flutter-apk/app-release.apk "../out/metrotutka-$name-$build.apk"
           echo "APP_VERSION=$name" >> "$GITHUB_ENV"

@@ -1485,9 +1485,11 @@ class _TrainListState extends State<TrainList> {
         Expanded(
           child: ListView.separated(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            itemCount: trains.length,
+            // The last row is the version line.
+            itemCount: trains.length + 1,
             separatorBuilder: (_, _) => const Divider(height: 1),
             itemBuilder: (context, i) {
+              if (i == trains.length) return VersionLine(backend: widget.snapshot.backend);
               final t = trains[i];
               return ListTile(
                 leading: SizedBox(
@@ -1637,4 +1639,23 @@ class ModelDot extends StatelessWidget {
       border: Border.all(color: modelColor(model)),
     ),
   );
+}
+
+/// App and backend version, small and grey at the bottom of the train list.
+class VersionLine extends StatelessWidget {
+  const VersionLine({super.key, required this.backend});
+  final String? backend;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = appBuild.isEmpty ? S.devBuild : '$appVersion ($appBuild)';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      child: Text(
+        S.versionInfo(app, backend),
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.outline),
+      ),
+    );
+  }
 }

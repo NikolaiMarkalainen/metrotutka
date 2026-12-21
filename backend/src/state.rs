@@ -122,6 +122,8 @@ pub struct Snapshot {
     pub trains: Vec<Train>,
     /// HSL disruption notices for the metro, in Finnish.
     pub alerts: Vec<Alert>,
+    /// The commit this backend was built from, shown in the app.
+    pub backend: &'static str,
 }
 
 fn trip_key(u: &Update) -> TripKey {
@@ -351,7 +353,12 @@ impl AppState {
             .collect();
         trains.sort_by(|a, b| (a.shift.is_none(), a.shift, &a.units).cmp(&(b.shift.is_none(), b.shift, &b.units)));
 
-        Snapshot { generated_at: utc_now.to_rfc3339(), trains, alerts: self.alerts.read().await.clone() }
+        Snapshot {
+            generated_at: utc_now.to_rfc3339(),
+            trains,
+            alerts: self.alerts.read().await.clone(),
+            backend: env!("METROTUTKA_COMMIT"),
+        }
     }
 }
 

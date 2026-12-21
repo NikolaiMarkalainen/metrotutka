@@ -33,6 +33,22 @@ Train train({required String route, required String headsign, required (double, 
 }
 
 void main() {
+  testWidgets('train list ends with the app and backend version', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TrainList(
+            snapshot: Snapshot(DateTime.now(), const [], const [], 'abc1234'),
+            api: Api(),
+            stream: const Stream.empty(),
+          ),
+        ),
+      ),
+    );
+    expect(find.text(S.versionInfo(S.devBuild, 'abc1234')), findsOneWidget);
+    expect(S.versionInfo('1.0.0 (30)', 'da02789'), '1.0.0 (30) · da02789');
+  });
+
   testWidgets('line view scrolls to the nearest station, and again when the app comes back', (tester) async {
     Widget view() => MaterialApp(
       home: Scaffold(

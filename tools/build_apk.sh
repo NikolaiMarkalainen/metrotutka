@@ -34,7 +34,8 @@ fi
 echo "Building Metrotutka $name ($build, $commit)..."
 (cd "$root/app" && flutter build apk --release \
   --dart-define-from-file=config.local.json \
-  --build-name="$name" --build-number="$build")
+  --build-name="$name" --build-number="$build" \
+  --dart-define=APP_VERSION="$name" --dart-define=APP_BUILD="$build")
 
 mkdir -p "$root/dist"
 out=$root/dist/metrotutka-$name-$build.apk
