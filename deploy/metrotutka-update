@@ -1,0 +1,57 @@
+#!/bin/bash
+# Install a new backend build from the repository's rolling "backend" release,
+# published by .github/workflows/backend.yml. Run by metrotutka-update.timer.
+#
+# The version file holds "<commit> <sha256 of the binary>". A binary is only
+# installed when its checksum matches. After a restart the backend must answer
+# /health within a minute, or the previous binary is put back and that build
+# is skipped from then on.
+set -euo pipefail
+
+BASE=https://github.com/NikolaiMarkalainen/HSL-Metro-monitor/releases/download/backend
+DIR=/opt/metrotutka
+DEPLOYED=$DIR/deployed-version
+FAILED=$DIR/failed-version
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# No release yet, or GitHub unreachable: try again next time.
+curl -fsSL --max-time 30 "$BASE/version" -o "$tmp/version" || exit 0
+read -r commit sum < "$tmp/version" || true
+if ! [[ "$commit" =~ ^[0-9a-f]{40}$ && "$sum" =~ ^[0-9a-f]{64}$ ]]; then
+  echo "unexpected version file, skipping" >&2
+  exit 1
+fi
+[ "$commit" = "$(cat "$DEPLOYED" 2>/dev/null)" ] && exit 0
+[ "$commit" = "$(cat "$FAILED" 2>/dev/null)" ] && exit 0
+
+curl -fsSL --max-time 300 "$BASE/backend-linux-x86_64" -o "$tmp/backend"
+if [ "$(sha256sum "$tmp/backend" | cut -d' ' -f1)" != "$sum" ]; then
+  # Usually a release still being uploaded; the next run picks it up.
+  echo "checksum mismatch for $commit, retrying later" >&2
+  exit 0
+fi
+
+healthy() {
+  for _ in $(seq 1 20); do
+    sleep 3
+    curl -fs --max-time 3 http://127.0.0.1:8080/health >/dev/null && return 0
+  done
+  return 1
+}
+
+echo "installing backend $commit"
+cp -p "$DIR/backend" "$DIR/backend.prev"
+install -o metrotutka -g metrotutka -m 755 "$tmp/backend" "$DIR/backend"
+systemctl restart metrotutka
+if healthy; then
+  echo "$commit" > "$DEPLOYED"
+  echo "backend $commit is running"
+else
+  echo "backend $commit did not come up, rolling back" >&2
+  install -o metrotutka -g metrotutka -m 755 "$DIR/backend.prev" "$DIR/backend"
+  systemctl restart metrotutka
+  echo "$commit" > "$FAILED"
+  exit 1
+fi

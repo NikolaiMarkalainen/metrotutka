@@ -1,0 +1,67 @@
+# Test and build the backend on every push to main that touches it, and
+# publish the binary as the rolling "backend" release. The server pulls it
+# from there by itself (deploy/metrotutka-update), so no server access or
+# secrets are stored in GitHub.
+name: Backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backend-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Same Ubuntu release as the server, so the binary links against the same glibc.
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            backend/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('backend/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Package
+        run: |
+          mkdir -p ../out
+          cp target/release/backend ../out/backend-linux-x86_64
+          # The version file names the commit and the binary's checksum. It is
+          # uploaded last; the server only installs a binary matching it.
+          echo "$GITHUB_SHA $(sha256sum ../out/backend-linux-x86_64 | cut -d' ' -f1)" > ../out/version
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view backend >/dev/null 2>&1 || gh release create backend \
+            --title "Backend (latest build)" \
+            --notes "Built automatically from main. The server installs it by itself." \
+            --latest=false
+          gh release upload backend ../out/backend-linux-x86_64 --clobber
+          gh release upload backend ../out/version --clobber

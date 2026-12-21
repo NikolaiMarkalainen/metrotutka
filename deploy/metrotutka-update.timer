@@ -1,0 +1,10 @@
+# Check for a new backend build every 3 minutes.
+[Unit]
+Description=Check for new Metrotutka backend builds
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=3min
+
+[Install]
+WantedBy=timers.target

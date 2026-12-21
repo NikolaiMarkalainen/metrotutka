@@ -50,10 +50,25 @@ openssl rand -hex 32   # a new key: put it in config.local.json and on the serve
 ```
 
 ```bash
-cd app && flutter build apk --release --dart-define-from-file=config.local.json
+tools/build_apk.sh            # builds dist/metrotutka-<version>-<build>.apk
+tools/build_apk.sh --install  # and installs it on a phone connected by USB
 ```
 
-The APK is in `app/build/app/outputs/flutter-apk/app-release.apk`.
+The build number is the commit count, so each new APK installs as an update.
+Every build must be signed with the same key for that to work; today that is
+the debug key in `~/.android/debug.keystore`, so build on this machine or keep
+a backup of that file. Don't publish the APK in the public repo: the app key
+can be pulled out of it.
+
+## Automatic backend updates
+
+Every push to `main` that touches `backend/` runs `.github/workflows/backend.yml`:
+it runs the tests, builds the binary on Ubuntu 24.04 and publishes it as the
+rolling `backend` release. The server checks that release every 3 minutes
+(`deploy/metrotutka-update`, run by `metrotutka-update.timer`), installs a new
+build if its checksum matches, and rolls back if `/health` does not answer
+within a minute. GitHub holds no server access or secrets. Logs:
+`sudo journalctl -u metrotutka-update`.
 
 ## Deploy (Linux server, e.g. EC2)
 
@@ -63,6 +78,7 @@ The APK is in `app/build/app/outputs/flutter-apk/app-release.apk`.
 4. Install Caddy, put `deploy/Caddyfile` (with your domain) in `/etc/caddy/Caddyfile`, and reload Caddy.
 5. Open only ports 80 and 443 to the internet. Allow SSH only from your own address, or use AWS Session Manager. Set a billing alert.
 6. Set `BACKEND_URL` in `config.local.json` to `https://your-domain` and build the APK.
+7. Install the auto-update: copy `deploy/metrotutka-update` to `/usr/local/sbin/`, `deploy/metrotutka-update.service` and `.timer` to `/etc/systemd/system/`, then `sudo systemctl enable --now metrotutka-update.timer`.
 
 ## Backend API
 
