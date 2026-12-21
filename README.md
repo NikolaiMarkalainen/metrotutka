@@ -129,3 +129,9 @@ The app's station list only changes if the network does (a new station). Regener
 ```bash
 python3 tools/gen_stations.py ~/Downloads/hsl.zip
 ```
+
+## License
+
+The code is under the [MIT License](LICENSE).
+
+The train data comes from HSL's open data (the HFP real-time feed and the GTFS timetable), © Helsinki Region Transport (HSL), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Metrotutka is not affiliated with HSL.
