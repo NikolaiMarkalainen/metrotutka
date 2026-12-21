@@ -77,9 +77,9 @@ abstract final class S {
   static const download = 'Lataa';
 
   // Model colour picker.
-  static const changeColors = 'Värit';
-  static const modelColorsTitle = 'Junamallien värit';
-  static const resetColors = 'Palauta oletusvärit';
+  static String changeColor(String model) => 'Vaihda mallin $model väri';
+  static String modelColorTitle(String model) => 'Mallin $model väri';
+  static const resetColor = 'Palauta oletusväri';
   static const colorNames = [
     'Siniharmaa',
     'Turkoosi',

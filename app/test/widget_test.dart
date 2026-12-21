@@ -48,23 +48,23 @@ void main() {
     expect(S.colorNames.length, ModelColors.choices.length);
   });
 
-  testWidgets('colour sheet changes a model colour everywhere and resets it', (tester) async {
+  testWidgets('tapping a model in the colour key changes only that model and resets it', (tester) async {
     modelColors = ModelColors();
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(builder: (context) => const Center(child: ModelColorsButton())),
-        ),
+      const MaterialApp(
+        home: Scaffold(body: Center(child: ModelColorKey())),
       ),
     );
-    await tester.tap(find.text(S.changeColors));
+    expect(find.text('M100'), findsOneWidget);
+    expect(find.text('M300'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('colorKey-M300')));
     await tester.pumpAndSettle();
-    expect(find.text(S.modelColorsTitle), findsOneWidget);
+    expect(find.text(S.modelColorTitle('M300')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('M300-9'))); // red
     await tester.pumpAndSettle();
     expect(modelColor('M300'), ModelColors.choices[9]);
     expect(modelColor('M200'), ModelColors.defaults['M200']);
-    await tester.tap(find.text(S.resetColors));
+    await tester.tap(find.text(S.resetColor));
     await tester.pumpAndSettle();
     expect(modelColor('M300'), ModelColors.defaults['M300']);
     modelColors = ModelColors();

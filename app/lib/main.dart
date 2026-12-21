@@ -106,6 +106,14 @@ class ModelColors extends ChangeNotifier {
 
   bool get isDefault => _chosen.isEmpty;
 
+  bool isDefaultFor(String model) => !_chosen.containsKey(model);
+
+  void resetModel(String model) {
+    _chosen.remove(model);
+    _prefs?.remove(_key(model));
+    notifyListeners();
+  }
+
   void set(String model, Color color) {
     _chosen[model] = color;
     _prefs?.setInt(_key(model), color.toARGB32());
@@ -1144,32 +1152,10 @@ class Legend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget item(String m) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ModelDot(model: m, radius: 5),
-        const SizedBox(width: 4),
-        Text(m, style: Theme.of(context).textTheme.bodySmall),
-      ],
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-          child: Wrap(
-            spacing: 14,
-            runSpacing: 4,
-            children: [
-              item('M100'),
-              item('M200'),
-              item('M300'),
-              const ModelColorsButton(),
-              Text(S.legendHint, style: Theme.of(context).textTheme.bodySmall),
-            ],
-          ),
-        ),
-      ],
+    // The model colours are in the lane header's corner (ModelColorKey).
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Text(S.legendHint, style: Theme.of(context).textTheme.bodySmall),
     );
   }
 }
@@ -1382,12 +1368,15 @@ class LaneHeader extends StatelessWidget {
       );
     }
 
-    return Row(
-      children: [
-        const SizedBox(width: railWidth + stationNameWidth),
-        head(true),
-        head(false),
-      ],
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(width: railWidth + stationNameWidth, child: ModelColorKey()),
+          head(true),
+          head(false),
+        ],
+      ),
     );
   }
 }
@@ -1587,7 +1576,6 @@ class _TrainListState extends State<TrainList> {
                   selected: model == m,
                   onSelected: (_) => setState(() => model = m),
                 ),
-              const ModelColorsButton(),
             ],
           ),
         ),
@@ -1770,65 +1758,88 @@ class VersionLine extends StatelessWidget {
   }
 }
 
-/// Opens the model colour picker.
-class ModelColorsButton extends StatelessWidget {
-  const ModelColorsButton({super.key});
+/// M100, M200 and M300 from top to bottom, each with its colour. Tapping a
+/// row opens the colour choice for that model.
+class ModelColorKey extends StatelessWidget {
+  const ModelColorKey({super.key});
 
   @override
-  Widget build(BuildContext context) => TextButton.icon(
-    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-    icon: const Icon(Icons.palette_outlined, size: 18),
-    label: Text(S.changeColors),
-    onPressed: () => showModelColors(context),
-  );
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelMedium;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final m in ModelColors.models)
+            Tooltip(
+              message: S.changeColor(m),
+              child: InkWell(
+                key: ValueKey('colorKey-$m'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => showModelColor(context, m),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ModelDot(model: m, radius: 8),
+                      const SizedBox(width: 8),
+                      Text(m, style: style),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
-/// Bottom sheet: a row of colour choices for each train model, and a reset button.
-void showModelColors(BuildContext context) {
+/// Bottom sheet: the colour choices for one train model, and a reset button.
+void showModelColor(BuildContext context, String model) {
   showModalBottomSheet<void>(
     context: context,
-    isScrollControlled: true,
     showDragHandle: true,
     builder: (context) => ListenableBuilder(
       listenable: modelColors,
       builder: (context, _) => SafeArea(
-        child: SingleChildScrollView(
+        child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(S.modelColorsTitle, style: Theme.of(context).textTheme.titleLarge),
-              for (final m in ModelColors.models) ...[
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    ModelDot(model: m, radius: 7),
-                    const SizedBox(width: 8),
-                    Text(m, style: Theme.of(context).textTheme.titleMedium),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final (i, c) in ModelColors.choices.indexed)
-                      ColorSwatchButton(
-                        key: ValueKey('$m-$i'),
-                        color: c,
-                        name: S.colorNames[i],
-                        selected: modelColors.of(m) == c,
-                        onTap: () => modelColors.set(m, c),
-                      ),
-                  ],
-                ),
-              ],
+              Row(
+                children: [
+                  ModelDot(model: model, radius: 10),
+                  const SizedBox(width: 10),
+                  Text(S.modelColorTitle(model), style: Theme.of(context).textTheme.titleLarge),
+                ],
+              ),
               const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (i, c) in ModelColors.choices.indexed)
+                    ColorSwatchButton(
+                      key: ValueKey('$model-$i'),
+                      color: c,
+                      name: S.colorNames[i],
+                      selected: modelColors.of(model) == c,
+                      onTap: () => modelColors.set(model, c),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
-                  onPressed: modelColors.isDefault ? null : modelColors.reset,
-                  child: Text(S.resetColors),
+                  onPressed: modelColors.isDefaultFor(model) ? null : () => modelColors.resetModel(model),
+                  child: Text(S.resetColor),
                 ),
               ),
             ],
