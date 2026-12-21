@@ -35,6 +35,28 @@ Train train({required String route, required String headsign, required (double, 
 }
 
 void main() {
+  test('every station has a unique short name of 2-3 letters', () {
+    final all = [...trunkStations, ...vuosaariBranch, ...mellunmakiBranch];
+    for (final name in all) {
+      final short = S.stationShort[name];
+      expect(short, isNotNull, reason: name);
+      expect(short!.length, inInclusiveRange(2, 3), reason: name);
+    }
+    expect(S.stationShort.values.toSet().length, S.stationShort.length);
+    expect(S.stationShort.length, all.length);
+  });
+
+  test('station labels follow the short-name setting and are remembered', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    stationNames = StationNames(prefs);
+    expect(stationLabel('Rautatientori'), 'Rautatientori');
+    stationNames.short = true;
+    expect(stationLabel('Rautatientori'), 'RT');
+    expect(StationNames(prefs).short, isTrue); // next launch
+    stationNames = StationNames();
+  });
+
   testWidgets('settings tab sets the theme, opens a model colour and shows the version', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();

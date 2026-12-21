@@ -18,6 +18,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
   modelColors = ModelColors(prefs);
+  stationNames = StationNames(prefs);
   runApp(
     MetrotutkaApp(
       theme: ThemeController(prefs),
@@ -143,6 +144,31 @@ class ModelColors extends ChangeNotifier {
 /// The app's model colours (set up in [main]).
 ModelColors modelColors = ModelColors();
 
+/// Short station names (2–3 letters) on or off, remembered between launches.
+class StationNames extends ChangeNotifier {
+  /// Without [prefs] (tests) the choice lives in memory only.
+  StationNames([this._prefs]) : _short = _prefs?.getBool(_key) ?? false;
+
+  static const _key = 'shortStationNames';
+  final SharedPreferences? _prefs;
+  bool _short;
+
+  bool get short => _short;
+
+  set short(bool value) {
+    _short = value;
+    _prefs?.setBool(_key, value);
+    notifyListeners();
+  }
+}
+
+/// The app's station name choice (set up in [main]).
+StationNames stationNames = StationNames();
+
+/// [name] as shown in the compact views: its short code when the user chose
+/// short names, else the full name. Titles and details keep the full name.
+String stationLabel(String name) => stationNames.short ? (S.stationShort[name] ?? name) : name;
+
 Color modelColor(String model) => modelColors.of(model);
 
 /// Readable text on a model-coloured fill.
@@ -159,7 +185,7 @@ class MetrotutkaApp extends StatelessWidget {
   Widget build(BuildContext context) {
     // Rebuilt when the theme or a model colour changes.
     return ListenableBuilder(
-      listenable: Listenable.merge([theme, modelColors]),
+      listenable: Listenable.merge([theme, modelColors, stationNames]),
       builder: (context, _) => MaterialApp(
         title: S.appTitle,
         // Finnish only: see "Language: Finnish only" in docs/CONCEPT.md.
@@ -493,7 +519,7 @@ class NextTrainsBar extends StatelessWidget {
                               const SizedBox(width: 4),
                               Flexible(
                                 child: Text(
-                                  '${next.route} ${next.headsign}',
+                                  '${next.route} ${stationLabel(next.headsign)}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: text.bodySmall,
@@ -828,7 +854,9 @@ class ArrivalCard extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                t == null ? S.heading(arrival.headsign) : '${S.heading(arrival.headsign)} · ${t.model}',
+                t == null
+                    ? S.heading(stationLabel(arrival.headsign))
+                    : '${S.heading(stationLabel(arrival.headsign))} · ${t.model}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: text.bodySmall,
@@ -1264,7 +1292,7 @@ class StationRow extends StatelessWidget {
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: Text(
-                          name,
+                          stationLabel(name),
                           style: isNearest
                               ? TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)
                               : null,
@@ -1487,8 +1515,8 @@ class ShiftBadge extends StatelessWidget {
 String locationAndNext(Train t) {
   final p = t.position;
   if (p == null) return S.unknown;
-  final here = p.atStation ?? p.from!;
-  return p.to == null ? here : S.betweenStations(here, p.to!);
+  final here = stationLabel(p.atStation ?? p.from!);
+  return p.to == null ? here : S.betweenStations(here, stationLabel(p.to!));
 }
 
 String locationText(Train t) {
@@ -1560,7 +1588,7 @@ class TrainChip extends StatelessWidget {
                   const SizedBox(width: 4),
                   Flexible(
                     child: Text(
-                      train.headsign,
+                      stationLabel(train.headsign),
                       style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
                       overflow: TextOverflow.ellipsis,
                       maxLines: 1,
@@ -1635,7 +1663,7 @@ class _TrainListState extends State<TrainList> {
                 subtitle: Text.rich(
                   TextSpan(
                     children: [
-                      TextSpan(text: '${t.model} ${S.heading(t.headsign)}'),
+                      TextSpan(text: '${t.model} ${S.heading(stationLabel(t.headsign))}'),
                       if (t.lateMinutes case final m?)
                         TextSpan(
                           text: ' · ${S.late(m)}',
@@ -1964,7 +1992,7 @@ class SettingsView extends StatelessWidget {
       child: Text(title, style: text.titleSmall?.copyWith(color: scheme.primary)),
     );
     return ListenableBuilder(
-      listenable: Listenable.merge([theme, location, nextTrains, modelColors]),
+      listenable: Listenable.merge([theme, location, nextTrains, modelColors, stationNames]),
       builder: (context, _) => ListView(
         children: [
           heading(S.settingsLook),
@@ -2000,6 +2028,14 @@ class SettingsView extends StatelessWidget {
                 child: const Text(S.resetColors),
               ),
             ),
+          ),
+          heading(S.settingsStations),
+          SwitchListTile(
+            key: const ValueKey('settingsShortNames'),
+            title: const Text(S.shortStationNames),
+            subtitle: const Text(S.shortStationNamesHint),
+            value: stationNames.short,
+            onChanged: (v) => stationNames.short = v,
           ),
           heading(S.location),
           SwitchListTile(

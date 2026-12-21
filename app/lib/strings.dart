@@ -119,6 +119,46 @@ abstract final class S {
   static const settingsLook = 'Teema';
   static const settingsColors = 'Junamallien värit';
   static const settingsAbout = 'Tietoja';
+  static const settingsStations = 'Asemat';
+  static const shortStationNames = 'Lyhyet asemien nimet';
+  static const shortStationNamesHint = 'Esimerkiksi Rautatientori → RT ja Itäkeskus → IK.';
+
+  /// Station abbreviations for the "Lyhyet asemien nimet" setting, from the
+  /// "Lyhenne" column of https://fi.wikipedia.org/wiki/Luettelo_Helsingin_metroasemista
+  /// (read 2026-12-21). Aalto-yliopisto is OTA after its old name, Otaniemi.
+  /// Every station must be here.
+  static const stationShort = {
+    'Kivenlahti': 'KIL',
+    'Espoonlahti': 'ESL',
+    'Soukka': 'SOU',
+    'Kaitaa': 'KAI',
+    'Finnoo': 'FIN',
+    'Matinkylä': 'MAK',
+    'Niittykumpu': 'NIK',
+    'Urheilupuisto': 'URP',
+    'Tapiola': 'TAP',
+    'Aalto-yliopisto': 'OTA',
+    'Keilaniemi': 'KEN',
+    'Koivusaari': 'KOS',
+    'Lauttasaari': 'LAS',
+    'Ruoholahti': 'RL',
+    'Kamppi': 'KP',
+    'Rautatientori': 'RT',
+    'Helsingin yliopisto': 'HY',
+    'Hakaniemi': 'HT',
+    'Sörnäinen': 'SN',
+    'Kalasatama': 'KA',
+    'Kulosaari': 'KS',
+    'Herttoniemi': 'HN',
+    'Siilitie': 'ST',
+    'Itäkeskus': 'IK',
+    'Puotila': 'PT',
+    'Rastila': 'RS',
+    'Vuosaari': 'VS',
+    'Myllypuro': 'MP',
+    'Kontula': 'KL',
+    'Mellunmäki': 'MM',
+  };
   static const resetColors = 'Palauta kaikki oletusvärit';
   static const locationPrivacy = 'Sijaintisi pysyy puhelimessa, eikä sitä lähetetä minnekään.';
   static const nextTrainsHint = 'Lähimmän asemasi seuraavat junat näytön yläosassa.';
