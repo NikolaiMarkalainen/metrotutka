@@ -75,6 +75,27 @@ abstract final class S {
   static const devBuild = 'kehitysversio';
   static String updateAvailable(String version) => 'Uusi versio $version saatavilla';
   static const download = 'Lataa';
+
+  // Model colour picker.
+  static const changeColors = 'Värit';
+  static const modelColorsTitle = 'Junamallien värit';
+  static const resetColors = 'Palauta oletusvärit';
+  static const colorNames = [
+    'Siniharmaa',
+    'Turkoosi',
+    'Violetti',
+    'Sininen',
+    'Indigo',
+    'Syaani',
+    'Vihreä',
+    'Limenvihreä',
+    'Keltainen',
+    'Punainen',
+    'Pinkki',
+    'Ruskea',
+    'Vaaleanharmaa',
+    'Musta',
+  ];
   static String showMore(int left) => 'Näytä lisää ($left)';
   static const endOfDay = 'Ei enempää junia tänään.';
   static String stationArrivals(String station) => 'Näytä saapuvat junat: $station';

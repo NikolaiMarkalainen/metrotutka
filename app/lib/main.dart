@@ -17,6 +17,7 @@ import 'strings.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
+  modelColors = ModelColors(prefs);
   runApp(
     MetrotutkaApp(
       theme: ThemeController(prefs),
@@ -59,14 +60,71 @@ class ThemeController extends ValueNotifier<ThemeMode> {
 
 const metroOrange = Color(0xFFFF6319);
 
-/// Model colours: three muted, clearly different hues, none near the orange line
-/// colour, readable with white text in both themes and distinct for red-green colour blindness.
-Color modelColor(String model) => switch (model) {
-  'M100' => const Color(0xFF546E7A), // slate blue-grey: the oldest trains
-  'M200' => const Color(0xFF00897B), // teal
-  'M300' => const Color(0xFF5E35B1), // deep violet: the newest trains
-  _ => Colors.black54,
-};
+/// Train model colours, chosen by the user and remembered between launches.
+class ModelColors extends ChangeNotifier {
+  /// Without [prefs] (tests) the choice lives in memory only.
+  ModelColors([this._prefs]) {
+    for (final m in models) {
+      if (_prefs?.getInt(_key(m)) case final v?) _chosen[m] = Color(v);
+    }
+  }
+
+  final SharedPreferences? _prefs;
+  final _chosen = <String, Color>{};
+
+  static const models = ['M100', 'M200', 'M300'];
+
+  /// Defaults: three muted, clearly different hues, none near the orange line
+  /// colour, readable with white text in both themes and distinct for red-green colour blindness.
+  static const defaults = {
+    'M100': Color(0xFF546E7A), // slate blue-grey: the oldest trains
+    'M200': Color(0xFF00897B), // teal
+    'M300': Color(0xFF5E35B1), // deep violet: the newest trains
+  };
+
+  /// The colours offered in the picker, in the order of [S.colorNames].
+  static const choices = [
+    Color(0xFF546E7A), // blue-grey
+    Color(0xFF00897B), // teal
+    Color(0xFF5E35B1), // violet
+    Color(0xFF1E88E5), // blue
+    Color(0xFF3949AB), // indigo
+    Color(0xFF00ACC1), // cyan
+    Color(0xFF43A047), // green
+    Color(0xFFC0CA33), // lime
+    Color(0xFFFFB300), // amber
+    Color(0xFFE53935), // red
+    Color(0xFFD81B60), // pink
+    Color(0xFF6D4C41), // brown
+    Color(0xFFB0BEC5), // light grey
+    Color(0xFF212121), // black
+  ];
+
+  static String _key(String model) => 'modelColor.$model';
+
+  Color of(String model) => _chosen[model] ?? defaults[model] ?? Colors.black54;
+
+  bool get isDefault => _chosen.isEmpty;
+
+  void set(String model, Color color) {
+    _chosen[model] = color;
+    _prefs?.setInt(_key(model), color.toARGB32());
+    notifyListeners();
+  }
+
+  void reset() {
+    _chosen.clear();
+    for (final m in models) {
+      _prefs?.remove(_key(m));
+    }
+    notifyListeners();
+  }
+}
+
+/// The app's model colours (set up in [main]).
+ModelColors modelColors = ModelColors();
+
+Color modelColor(String model) => modelColors.of(model);
 
 /// Readable text on a model-coloured fill.
 Color modelTextColor(String model) =>
@@ -80,9 +138,10 @@ class MetrotutkaApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<ThemeMode>(
-      valueListenable: theme,
-      builder: (context, mode, _) => MaterialApp(
+    // Rebuilt when the theme or a model colour changes.
+    return ListenableBuilder(
+      listenable: Listenable.merge([theme, modelColors]),
+      builder: (context, _) => MaterialApp(
         title: S.appTitle,
         // Finnish only: see "Language: Finnish only" in docs/CONCEPT.md.
         locale: const Locale('fi', 'FI'),
@@ -92,7 +151,7 @@ class MetrotutkaApp extends StatelessWidget {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
-        themeMode: mode,
+        themeMode: theme.value,
         theme: ThemeData(colorSchemeSeed: metroOrange, useMaterial3: true),
         darkTheme: ThemeData(colorSchemeSeed: metroOrange, brightness: Brightness.dark, useMaterial3: true),
         home: HomePage(theme: theme, location: location, nextTrains: nextTrains),
@@ -1105,6 +1164,7 @@ class Legend extends StatelessWidget {
               item('M100'),
               item('M200'),
               item('M300'),
+              const ModelColorsButton(),
               Text(S.legendHint, style: Theme.of(context).textTheme.bodySmall),
             ],
           ),
@@ -1527,6 +1587,7 @@ class _TrainListState extends State<TrainList> {
                   selected: model == m,
                   onSelected: (_) => setState(() => model = m),
                 ),
+              const ModelColorsButton(),
             ],
           ),
         ),
@@ -1704,6 +1765,122 @@ class VersionLine extends StatelessWidget {
         S.versionInfo(app, backend),
         textAlign: TextAlign.center,
         style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.outline),
+      ),
+    );
+  }
+}
+
+/// Opens the model colour picker.
+class ModelColorsButton extends StatelessWidget {
+  const ModelColorsButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+    icon: const Icon(Icons.palette_outlined, size: 18),
+    label: Text(S.changeColors),
+    onPressed: () => showModelColors(context),
+  );
+}
+
+/// Bottom sheet: a row of colour choices for each train model, and a reset button.
+void showModelColors(BuildContext context) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) => ListenableBuilder(
+      listenable: modelColors,
+      builder: (context, _) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(S.modelColorsTitle, style: Theme.of(context).textTheme.titleLarge),
+              for (final m in ModelColors.models) ...[
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    ModelDot(model: m, radius: 7),
+                    const SizedBox(width: 8),
+                    Text(m, style: Theme.of(context).textTheme.titleMedium),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final (i, c) in ModelColors.choices.indexed)
+                      ColorSwatchButton(
+                        key: ValueKey('$m-$i'),
+                        color: c,
+                        name: S.colorNames[i],
+                        selected: modelColors.of(m) == c,
+                        onTap: () => modelColors.set(m, c),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: modelColors.isDefault ? null : modelColors.reset,
+                  child: Text(S.resetColors),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// One colour choice: a filled circle, ticked when selected.
+class ColorSwatchButton extends StatelessWidget {
+  const ColorSwatchButton({
+    super.key,
+    required this.color,
+    required this.name,
+    required this.selected,
+    required this.onTap,
+  });
+  final Color color;
+  final String name;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final onColor = ThemeData.estimateBrightnessForColor(color) == Brightness.light ? Colors.black : Colors.white;
+    return Tooltip(
+      message: name,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: name,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: selected
+                    ? Theme.of(context).colorScheme.onSurface
+                    : Theme.of(context).colorScheme.outlineVariant,
+                width: selected ? 3 : 1,
+              ),
+            ),
+            child: selected ? Icon(Icons.check, color: onColor, size: 22) : null,
+          ),
+        ),
       ),
     );
   }

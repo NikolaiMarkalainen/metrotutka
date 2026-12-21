@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:metrotutka/api.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:metrotutka/main.dart';
 import 'package:metrotutka/models.dart';
 import 'package:metrotutka/position.dart';
@@ -33,6 +34,42 @@ Train train({required String route, required String headsign, required (double, 
 }
 
 void main() {
+  test('model colours are remembered between launches and can be reset', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    var colors = ModelColors(prefs);
+    expect(colors.of('M300'), ModelColors.defaults['M300']);
+    colors.set('M300', ModelColors.choices[9]);
+    colors = ModelColors(prefs); // next launch
+    expect(colors.of('M300'), ModelColors.choices[9]);
+    expect(colors.of('M100'), ModelColors.defaults['M100']);
+    colors.reset();
+    expect(ModelColors(prefs).of('M300'), ModelColors.defaults['M300']);
+    expect(S.colorNames.length, ModelColors.choices.length);
+  });
+
+  testWidgets('colour sheet changes a model colour everywhere and resets it', (tester) async {
+    modelColors = ModelColors();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(builder: (context) => const Center(child: ModelColorsButton())),
+        ),
+      ),
+    );
+    await tester.tap(find.text(S.changeColors));
+    await tester.pumpAndSettle();
+    expect(find.text(S.modelColorsTitle), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('M300-9'))); // red
+    await tester.pumpAndSettle();
+    expect(modelColor('M300'), ModelColors.choices[9]);
+    expect(modelColor('M200'), ModelColors.defaults['M200']);
+    await tester.tap(find.text(S.resetColors));
+    await tester.pumpAndSettle();
+    expect(modelColor('M300'), ModelColors.defaults['M300']);
+    modelColors = ModelColors();
+  });
+
   test('an update is offered only for a newer build of a numbered build', () {
     const latest = AppRelease('1.0.0', 31, 'https://example.org/a.apk');
     expect(newerRelease(latest, '30'), latest);
