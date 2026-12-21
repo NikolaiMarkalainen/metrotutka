@@ -281,7 +281,7 @@ Arrival? nextArrival(
 }
 
 class Snapshot {
-  Snapshot(this.generatedAt, this.trains, [this.alerts = const [], this.backend]);
+  Snapshot(this.generatedAt, this.trains, [this.alerts = const [], this.backend, this.app]);
   final DateTime generatedAt;
   final List<Train> trains;
   final List<ServiceAlert> alerts;
@@ -289,10 +289,36 @@ class Snapshot {
   /// The commit the backend was built from.
   final String? backend;
 
+  /// The newest app release on GitHub, as the backend last saw it.
+  final AppRelease? app;
+
   factory Snapshot.fromJson(Map<String, dynamic> j) => Snapshot(
     DateTime.parse(j['generated_at'] as String),
     (j['trains'] as List).map((t) => Train.fromJson(t as Map<String, dynamic>)).toList(),
     ((j['alerts'] as List?) ?? const []).map((a) => ServiceAlert.fromJson(a as Map<String, dynamic>)).toList(),
     j['backend'] as String?,
+    switch (j['app']) {
+      final Map<String, dynamic> a => AppRelease.fromJson(a),
+      _ => null,
+    },
   );
+}
+
+/// A published APK: version, build number and download link.
+class AppRelease {
+  const AppRelease(this.version, this.build, this.url);
+  final String version;
+  final int build;
+  final String url;
+
+  factory AppRelease.fromJson(Map<String, dynamic> j) =>
+      AppRelease(j['version'] as String, (j['build'] as num).toInt(), j['url'] as String);
+}
+
+/// [latest] if it is newer than the running build. Development builds (no
+/// build number) are never offered updates.
+AppRelease? newerRelease(AppRelease? latest, String currentBuild) {
+  final current = int.tryParse(currentBuild);
+  if (latest == null || current == null) return null;
+  return latest.build > current ? latest : null;
 }

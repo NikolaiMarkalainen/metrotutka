@@ -6,6 +6,7 @@ mod alerts;
 mod gtfs;
 mod guard;
 mod hfp;
+mod releases;
 mod schedule;
 mod state;
 mod timetable;
@@ -59,6 +60,8 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(timetable::run(state.clone(), timetable_url, timetable_dir));
     tokio::spawn(run_feed(state.clone(), mqtt_host, mqtt_port));
     tokio::spawn(alerts::run(state.clone(), alerts_url));
+    let releases_url = env::var("RELEASES_URL").unwrap_or_else(|_| releases::DEFAULT_URL.into());
+    tokio::spawn(releases::run(state.clone(), releases_url));
     tokio::spawn(watch_shift_field(state.clone()));
 
     let guard = guard::Guard::new(

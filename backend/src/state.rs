@@ -9,6 +9,7 @@ use serde::Serialize;
 use tokio::sync::RwLock;
 
 use crate::alerts::Alert;
+use crate::releases::AppRelease;
 use crate::hfp::{model_for, Update};
 use crate::schedule::{meters, Schedule};
 
@@ -93,6 +94,7 @@ pub struct AppState {
     schedule: Arc<RwLock<Arc<Schedule>>>,
     progress: Arc<RwLock<HashMap<TripKey, Progress>>>,
     alerts: Arc<RwLock<Vec<Alert>>>,
+    app_release: Arc<RwLock<Option<AppRelease>>>,
     /// When a message last carried the shift number, to detect feed changes.
     pub last_shift_seen: Arc<RwLock<Option<Instant>>>,
 }
@@ -124,6 +126,8 @@ pub struct Snapshot {
     pub alerts: Vec<Alert>,
     /// The commit this backend was built from, shown in the app.
     pub backend: &'static str,
+    /// The newest app release on GitHub, so the app can offer the update.
+    pub app: Option<AppRelease>,
 }
 
 fn trip_key(u: &Update) -> TripKey {
@@ -137,6 +141,7 @@ impl AppState {
             schedule: Arc::new(RwLock::new(Arc::new(schedule))),
             progress: Default::default(),
             alerts: Default::default(),
+            app_release: Default::default(),
             last_shift_seen: Default::default(),
         }
     }
@@ -159,6 +164,10 @@ impl AppState {
 
     pub async fn set_alerts(&self, alerts: Vec<Alert>) {
         *self.alerts.write().await = alerts;
+    }
+
+    pub async fn set_app_release(&self, release: AppRelease) {
+        *self.app_release.write().await = Some(release);
     }
 
     /// Measure the delay at each station of the trip: the moment the train is
@@ -358,6 +367,7 @@ impl AppState {
             trains,
             alerts: self.alerts.read().await.clone(),
             backend: env!("METROTUTKA_COMMIT"),
+            app: self.app_release.read().await.clone(),
         }
     }
 }

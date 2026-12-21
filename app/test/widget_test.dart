@@ -33,6 +33,39 @@ Train train({required String route, required String headsign, required (double, 
 }
 
 void main() {
+  test('an update is offered only for a newer build of a numbered build', () {
+    const latest = AppRelease('1.0.0', 31, 'https://example.org/a.apk');
+    expect(newerRelease(latest, '30'), latest);
+    expect(newerRelease(latest, '31'), isNull);
+    expect(newerRelease(latest, ''), isNull); // development build
+    expect(newerRelease(null, '30'), isNull);
+    final snap = Snapshot.fromJson({
+      'generated_at': '2026-12-21T09:00:00Z',
+      'trains': [],
+      'backend': 'abc1234',
+      'app': {'version': '1.0.0', 'build': 31, 'url': 'https://example.org/a.apk'},
+    });
+    expect((snap.app?.build, snap.backend), (31, 'abc1234'));
+  });
+
+  testWidgets('update notice offers the download and can be closed', (tester) async {
+    var closed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UpdateBanner(
+            release: const AppRelease('1.0.0', 31, 'https://example.org/a.apk'),
+            onClose: () => closed = true,
+          ),
+        ),
+      ),
+    );
+    expect(find.text(S.updateAvailable('1.0.0 (31)')), findsOneWidget);
+    expect(find.text(S.download), findsOneWidget);
+    await tester.tap(find.byTooltip(S.close));
+    expect(closed, isTrue);
+  });
+
   testWidgets('train list ends with the app and backend version', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

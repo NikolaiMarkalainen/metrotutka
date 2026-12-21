@@ -118,6 +118,9 @@ class _HomePageState extends State<HomePage> {
   late final Stream<Snapshot> stream = api.live().asBroadcastStream();
   int tab = 0;
 
+  /// The update notice was closed: hidden until the next launch.
+  bool updateClosed = false;
+
   /// Shift search, shared by both tabs so a search carries over when switching.
   final search = TextEditingController();
 
@@ -191,6 +194,9 @@ class _HomePageState extends State<HomePage> {
                   children: [
                     ShiftSearchField(controller: search, onChanged: () => setState(() {})),
                     if (data.alerts.isNotEmpty) AlertBanner(alerts: data.alerts),
+                    if (!updateClosed)
+                      if (newerRelease(data.app, appBuild) case final release?)
+                        UpdateBanner(release: release, onClose: () => setState(() => updateClosed = true)),
                     if (location.status == LocationStatus.on && location.nearest != null)
                       NextTrainsBar(
                         snapshot: data,
@@ -736,6 +742,49 @@ class ArrivalCard extends StatelessWidget {
 
 /// Delay colour: readable red in both themes.
 Color lateColor(BuildContext context) => Theme.of(context).colorScheme.error;
+
+/// A newer APK is published: download it, or close the notice until the next launch.
+class UpdateBanner extends StatelessWidget {
+  const UpdateBanner({super.key, required this.release, required this.onClose});
+  final AppRelease release;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      child: Material(
+        color: scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: Row(
+            children: [
+              Icon(Icons.system_update, size: 20, color: scheme.onSecondaryContainer),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  S.updateAvailable('${release.version} (${release.build})'),
+                  style: TextStyle(color: scheme.onSecondaryContainer),
+                ),
+              ),
+              TextButton(
+                onPressed: () => launchUrl(Uri.parse(release.url), mode: LaunchMode.externalApplication),
+                child: Text(S.download),
+              ),
+              IconButton(
+                tooltip: S.close,
+                icon: Icon(Icons.close, size: 20, color: scheme.onSecondaryContainer),
+                onPressed: onClose,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// HSL's current metro disruption notices: the first one's headline, tap for all.
 class AlertBanner extends StatelessWidget {

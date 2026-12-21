@@ -73,6 +73,8 @@ abstract final class S {
   /// App version (build) and backend commit, numbers only.
   static String versionInfo(String app, String? backend) => '$app · ${backend ?? '?'}';
   static const devBuild = 'kehitysversio';
+  static String updateAvailable(String version) => 'Uusi versio $version saatavilla';
+  static const download = 'Lataa';
   static String showMore(int left) => 'Näytä lisää ($left)';
   static const endOfDay = 'Ei enempää junia tänään.';
   static String stationArrivals(String station) => 'Näytä saapuvat junat: $station';
