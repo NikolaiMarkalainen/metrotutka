@@ -65,6 +65,7 @@ abstract final class S {
   static const noTrainComing = 'Ei tulossa';
   static const hideNextTrains = 'Piilota seuraavat junat';
   static const showNextTrains = 'Näytä seuraavat junat';
+  static const allArrivals = 'Kaikki saapuvat';
   static String arrivalsAt(String station) => 'Saapuvat junat · $station';
   static const arrivalsHint =
       'Liikkeellä olevien junien aika on arvio niiden sijainnista. Aikataulu = juna ei vielä liikenteessä, aika HSL:n aikataulusta.';

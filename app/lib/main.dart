@@ -499,7 +499,7 @@ class NextTrainsBar extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -507,7 +507,7 @@ class NextTrainsBar extends StatelessWidget {
             onTap: onToggle,
             borderRadius: BorderRadius.circular(8),
             child: Padding(
-              padding: const EdgeInsets.only(left: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: [
                   Icon(Icons.person_pin_circle, size: 16, color: scheme.primary),
@@ -524,18 +524,32 @@ class NextTrainsBar extends StatelessWidget {
               ),
             ),
           ),
+          // Same columns as the lane header below: the corner over the station
+          // names says the bar opens all arrivals, then westbound and eastbound.
           if (open)
             Material(
-              borderRadius: BorderRadius.circular(8),
-              clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: onTap,
-                child: Row(
-                  children: [
-                    side(true),
-                    side(false),
-                    Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
-                  ],
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        width: railWidth + stationNameWidth,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(
+                            children: [
+                              Expanded(child: Text(S.allArrivals, style: text.labelMedium)),
+                              Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+                            ],
+                          ),
+                        ),
+                      ),
+                      side(true),
+                      side(false),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1727,14 +1741,19 @@ class ModelDot extends StatelessWidget {
   final String model;
   final double radius;
 
+  // Listens itself: a dot inside a const widget (the colour key) is not
+  // rebuilt by the app-wide rebuild when a colour changes.
   @override
-  Widget build(BuildContext context) => Container(
-    width: radius * 2,
-    height: radius * 2,
-    decoration: BoxDecoration(
-      color: modelColor(model),
-      shape: BoxShape.circle,
-      border: Border.all(color: modelColor(model)),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: modelColors,
+    builder: (context, _) => Container(
+      width: radius * 2,
+      height: radius * 2,
+      decoration: BoxDecoration(
+        color: modelColor(model),
+        shape: BoxShape.circle,
+        border: Border.all(color: modelColor(model)),
+      ),
     ),
   );
 }

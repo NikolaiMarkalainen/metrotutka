@@ -64,6 +64,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(modelColor('M300'), ModelColors.choices[9]);
     expect(modelColor('M200'), ModelColors.defaults['M200']);
+    // The key's own dot follows at once, without a restart.
+    Color dotColor(String m) =>
+        ((tester
+                    .widget<Container>(
+                      find.descendant(of: find.byKey(ValueKey('colorKey-$m')), matching: find.byType(Container)).first,
+                    )
+                    .decoration)
+                as BoxDecoration)
+            .color!;
+    expect(dotColor('M300'), ModelColors.choices[9]);
     await tester.tap(find.text(S.resetColor));
     await tester.pumpAndSettle();
     expect(modelColor('M300'), ModelColors.defaults['M300']);
