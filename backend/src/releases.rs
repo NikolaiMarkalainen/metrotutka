@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::state::AppState;
 
-pub const DEFAULT_URL: &str = "https://api.github.com/repos/NikolaiMarkalainen/HSL-Metro-monitor/releases/latest";
+pub const DEFAULT_URL: &str = "https://api.github.com/repos/NikolaiMarkalainen/metrotutka/releases/latest";
 
 /// The newest published APK.
 #[derive(Serialize, Clone, Debug, PartialEq)]

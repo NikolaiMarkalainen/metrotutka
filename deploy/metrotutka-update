@@ -8,7 +8,7 @@
 # is skipped from then on.
 set -euo pipefail
 
-BASE=https://github.com/NikolaiMarkalainen/HSL-Metro-monitor/releases/download/backend
+BASE=https://github.com/NikolaiMarkalainen/metrotutka/releases/download/backend
 DIR=/opt/metrotutka
 DEPLOYED=$DIR/deployed-version
 FAILED=$DIR/failed-version
