@@ -18,6 +18,10 @@ if [ ! -f "$cfg" ]; then
   echo "Missing app/config.local.json: copy app/config.example.json and fill it in." >&2
   exit 1
 fi
+if [ ! -f "$root/app/android/key.properties" ]; then
+  echo "Missing app/android/key.properties: the release signing key (see README, Signing)." >&2
+  exit 1
+fi
 command -v flutter >/dev/null || PATH="$HOME/development/flutter/bin:$PATH"
 
 name=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' "$root/app/pubspec.yaml")

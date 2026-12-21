@@ -1,0 +1,99 @@
+# Test and build the Android app on every push to main that touches it, and
+# publish the signed APK as a new release on the repo's Releases page.
+#
+# Needs these repository secrets (Settings -> Secrets and variables -> Actions):
+#   APP_KEY                    the backend's app key
+#   ANDROID_KEYSTORE_BASE64    the release keystore, base64-encoded
+#   ANDROID_KEYSTORE_PASSWORD  its password (store and key)
+# The published APK carries the app key, so anyone who downloads it can find
+# the key: from then on the key no longer keeps anyone out; rate limits remain.
+name: App
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - ".github/workflows/app.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: app-release
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: "3.50.3"
+  BACKEND_URL: "https://metrotutka.duckdns.org"
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build number is the commit count
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Dependencies
+        run: flutter --version && flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test
+
+      - name: Signing key and config
+        env:
+          APP_KEY: ${{ secrets.APP_KEY }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          for v in APP_KEY KEYSTORE_BASE64 KEYSTORE_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "::error::Repository secret for $v is not set"; exit 1; fi
+          done
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=metrotutka\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/release.jks" "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > android/key.properties
+          python3 -c 'import json, os; json.dump({"BACKEND_URL": os.environ["BACKEND_URL"], "APP_KEY": os.environ["APP_KEY"]}, open("config.local.json", "w"))'
+
+      - name: Build
+        run: |
+          name=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
+          build=$(git rev-list --count HEAD)
+          flutter build apk --release --dart-define-from-file=config.local.json \
+            --build-name="$name" --build-number="$build"
+          mkdir -p ../out
+          cp build/app/outputs/flutter-apk/app-release.apk "../out/metrotutka-$name-$build.apk"
+          echo "APP_VERSION=$name" >> "$GITHUB_ENV"
+          echo "APP_BUILD=$build" >> "$GITHUB_ENV"
+
+      - name: Remove signing files
+        if: always()
+        run: rm -f android/key.properties config.local.json "$RUNNER_TEMP/release.jks"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "app-$APP_VERSION-$APP_BUILD" "../out/metrotutka-$APP_VERSION-$APP_BUILD.apk" \
+            --target "$GITHUB_SHA" \
+            --title "Metrotutka $APP_VERSION ($APP_BUILD)" \
+            --latest \
+            --notes "Lataa alta tiedosto metrotutka-$APP_VERSION-$APP_BUILD.apk Android-puhelimeen ja avaa se. Puhelin voi pyytää lupaa asentaa sovelluksia tuntemattomista lähteistä. Uusi versio asentuu vanhan päälle."

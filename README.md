@@ -55,10 +55,27 @@ tools/build_apk.sh --install  # and installs it on a phone connected by USB
 ```
 
 The build number is the commit count, so each new APK installs as an update.
-Every build must be signed with the same key for that to work; today that is
-the debug key in `~/.android/debug.keystore`, so build on this machine or keep
-a backup of that file. Don't publish the APK in the public repo: the app key
-can be pulled out of it.
+
+### Signing
+
+Release APKs are signed with the release key in `~/.android/metrotutka-release.jks`;
+its passwords are in `app/android/key.properties` (git-ignored). Every APK must
+be signed with this same key, or phones refuse it as an update. **Back up both
+files somewhere safe**: if the key is lost, everyone must uninstall the app
+before installing a new version. The GitHub build gets the key from repository
+secrets.
+
+### APK on GitHub Releases
+
+Every push to `main` that touches `app/` runs `.github/workflows/app.yml`: it
+analyzes and tests the app, builds a signed APK and publishes it as the latest
+release (`app-<version>-<build>`). It needs the repository secrets `APP_KEY`,
+`ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`.
+
+The published APK carries the app key, so anyone can extract it: the key then
+no longer keeps anyone out, and the per-address rate limits are the protection.
+To change the key, set a new one on the server and in the `APP_KEY` secret;
+older APKs stop working.
 
 ## Automatic backend updates
 
