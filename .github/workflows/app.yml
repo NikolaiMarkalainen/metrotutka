@@ -1,5 +1,6 @@
-# Test and build the Android app on every push to main that touches it, and
-# publish the signed APK as a new release on the repo's Releases page.
+# Analyze and test the Android app on pushes to main. On pushes to the
+# `release` branch, also build the signed APK and publish it as a new release
+# on the repo's Releases page. To ship: merge main into release and push.
 #
 # Needs these repository secrets (Settings -> Secrets and variables -> Actions):
 #   APP_KEY                    the backend's app key
@@ -11,7 +12,7 @@ name: App
 
 on:
   push:
-    branches: [main]
+    branches: [main, release]
     paths:
       - "app/**"
       - ".github/workflows/app.yml"
@@ -21,7 +22,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: app-release
+  group: app-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -60,6 +61,7 @@ jobs:
         run: flutter test
 
       - name: Signing key and config
+        if: github.ref == 'refs/heads/release'
         env:
           APP_KEY: ${{ secrets.APP_KEY }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -74,6 +76,7 @@ jobs:
           python3 -c 'import json, os; json.dump({"BACKEND_URL": os.environ["BACKEND_URL"], "APP_KEY": os.environ["APP_KEY"]}, open("config.local.json", "w"))'
 
       - name: Build
+        if: github.ref == 'refs/heads/release'
         run: |
           name=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
           build=$(git rev-list --count HEAD)
@@ -86,10 +89,11 @@ jobs:
           echo "APP_BUILD=$build" >> "$GITHUB_ENV"
 
       - name: Remove signing files
-        if: always()
+        if: always() && github.ref == 'refs/heads/release'
         run: rm -f android/key.properties config.local.json "$RUNNER_TEMP/release.jks"
 
       - name: Publish
+        if: github.ref == 'refs/heads/release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

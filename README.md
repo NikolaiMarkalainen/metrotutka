@@ -67,9 +67,17 @@ secrets.
 
 ### APK on GitHub Releases
 
-Every push to `main` that touches `app/` runs `.github/workflows/app.yml`: it
-analyzes and tests the app, builds a signed APK and publishes it as the latest
-release (`app-<version>-<build>`). It needs the repository secrets `APP_KEY`,
+Pushes to `main` that touch `app/` run `.github/workflows/app.yml`, which
+analyzes and tests the app. Releases come from the `release` branch: a push
+there also builds a signed APK and publishes it as the latest release
+(`app-<version>-<build>`). To ship what is on main:
+
+```bash
+git checkout release && git merge --ff-only main && git push origin release && git checkout main
+```
+
+Users of an older build see an update notice in the app (the backend checks
+GitHub for the latest release every 30 minutes). It needs the repository secrets `APP_KEY`,
 `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`.
 
 The published APK carries the app key, so anyone can extract it: the key then
