@@ -70,6 +70,8 @@ These come from a 20-second live sample on Sunday 2026-12-20 at about 16:50 loca
 | `lat`, `long`, `spd`, `hdg` | Position, speed (m/s) and heading. | Present |
 | `spd` at stations | Rarely drops below 2 m/s at a station (only 22 of 125 visits went under 1.5 m/s), so it cannot detect a stop. Delays use the closest approach to the station instead. | Yes, sample of 2026-12-20 |
 | `start` + `oday` vs GTFS | Each live train's `(route, dir, start)` on that operating day matches exactly one GTFS trip (by its first departure time). | Yes, all 19 live trains on 2026-12-20 |
+| `start` of coupled units | Usually the same for both units of a pair, but **not always**: on 2026-12-21 unit 215 reported the 15:45 trip while its pair 221 (50 m away, same speed, same `line` 8) reported the 10:15 one, for the whole run. The backend joins trains on the same line and direction that share a shift and are within 500 m, keeping the trip that is running by the timetable. | Yes, live 2026-12-21 |
+| Parked units | Units can keep sending their last trip while parked after service, so "no message for 2 minutes" never removes them. The backend hides a train that has stood still (within 50 m) for 20 minutes unless it has a shift and its trip is running by the timetable. | Reported by the user, 2026-12-20 |
 | `stop` | Next or current stop ID (GTFS `stop_id`). Sometimes `null`. **Not used:** the app works out each train's station from `lat`/`long` instead. | Yes |
 | `loc` | Always `MAN` in the sample. Positions are not raw GPS. | Yes |
 | `seq` | The docs say it numbers the units within a train. In practice it was **always 1**, so do not use it to pair units. | Yes, it is useless |

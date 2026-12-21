@@ -873,8 +873,27 @@ class _LineViewState extends State<LineView> {
 
   final nearestKey = GlobalKey();
 
-  /// Scroll to the nearest station when it first becomes known.
+  /// Scroll to the nearest station when it first becomes known, and again
+  /// each time the app comes back to the foreground.
   String? shownNearest;
+
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (mounted) setState(() => shownNearest = null);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   void _scrollTo(GlobalKey key) => WidgetsBinding.instance.addPostFrameCallback((_) {
     final ctx = key.currentContext;

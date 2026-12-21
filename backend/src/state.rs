@@ -10,7 +10,7 @@ use tokio::sync::RwLock;
 
 use crate::alerts::Alert;
 use crate::hfp::{model_for, Update};
-use crate::schedule::Schedule;
+use crate::schedule::{meters, Schedule};
 
 /// A trip: (route id, direction, start, operating day). Coupled units share it.
 type TripKey = (String, String, String, String);
@@ -36,12 +36,54 @@ impl Progress {
 
 /// Units not heard from for this long are dropped.
 const STALE_AFTER: Duration = Duration::from_secs(120);
+/// A unit counts as standing still while it stays within this distance.
+const STILL_RADIUS_M: f64 = 50.0;
+/// A train that has stood still this long and is not in service (no shift, or
+/// its trip is not running now by the timetable) is a ghost: units keep
+/// sending their last trip after service ends, so they are never dropped as stale.
+const GHOST_AFTER: Duration = Duration::from_secs(20 * 60);
+/// A trip counts as running from this long before its departure ...
+const TRIP_EARLY_S: i64 = 15 * 60;
+/// ... until this long after its scheduled arrival at the end of the line.
+const TRIP_LATE_S: i64 = 30 * 60;
+/// Trains on the same line and direction, sharing a shift, within this distance
+/// are one coupled train. The feed sometimes gives one unit of a pair the wrong
+/// trip (seen 2026-12-21: unit 215 on the 15:45 trip, its pair 221 on the 10:15
+/// one), which would otherwise split the pair into two trains with the same shift.
+const COUPLED_WITHIN_M: f64 = 500.0;
 
 struct VehicleState {
     update: Update,
     /// Last shift number (HFP `line`) seen for this unit; most messages omit it.
     shift: Option<u32>,
+    /// When a message last carried the shift for this unit.
+    shift_seen: Option<Instant>,
     seen: Instant,
+    /// Where the unit has been standing since `still_since` (it moved less than STILL_RADIUS_M).
+    still_at: Option<(f64, f64)>,
+    still_since: Instant,
+}
+
+/// Units shown as one train, with the unit whose trip the train is shown on.
+struct Group<'a> {
+    members: Vec<&'a VehicleState>,
+    lead: &'a VehicleState,
+}
+
+impl Group<'_> {
+    fn newest(&self) -> &VehicleState {
+        self.members.iter().max_by_key(|s| s.seen).unwrap()
+    }
+
+    fn position(&self) -> Option<(f64, f64)> {
+        let u = &self.newest().update;
+        u.lat.zip(u.lon)
+    }
+
+    /// The shift most recently reported by any unit of the train, with when.
+    fn shift(&self) -> Option<(u32, Instant)> {
+        self.members.iter().filter_map(|s| s.shift.zip(s.shift_seen)).max_by_key(|(_, t)| *t)
+    }
 }
 
 #[derive(Clone)]
@@ -165,57 +207,145 @@ impl AppState {
     }
 
     pub async fn apply(&self, u: Update) {
-        let now = Instant::now();
+        self.apply_at(u, Instant::now()).await;
+    }
+
+    async fn apply_at(&self, u: Update, now: Instant) {
         if u.shift.is_some() {
             *self.last_shift_seen.write().await = Some(now);
         }
         self.track_delay(&u).await;
         let mut v = self.vehicles.write().await;
-        let shift = u.shift.or_else(|| v.get(&u.veh).and_then(|s| s.shift));
-        v.insert(u.veh, VehicleState { update: u, shift, seen: now });
+        let prev = v.get(&u.veh);
+        let shift = u.shift.or_else(|| prev.and_then(|s| s.shift));
+        let shift_seen = if u.shift.is_some() { Some(now) } else { prev.and_then(|s| s.shift_seen) };
+        let (still_at, still_since) = match (u.lat.zip(u.lon), prev) {
+            (Some(p), Some(s)) => match s.still_at {
+                Some(a) if meters(a.0, a.1, p.0, p.1) < STILL_RADIUS_M => (Some(a), s.still_since),
+                _ => (Some(p), now),
+            },
+            (None, Some(s)) => (s.still_at, s.still_since),
+            (p, None) => (p, now),
+        };
+        v.insert(u.veh, VehicleState { update: u, shift, shift_seen, seen: now, still_at, still_since });
+    }
+
+    /// How many seconds `now` lies outside the time the trip runs by the
+    /// timetable (0 = running now). Trips not in the timetable get i64::MAX.
+    fn off_schedule(schedule: &Schedule, key: &TripKey, now: DateTime<Utc>) -> i64 {
+        let Some(trip) = schedule.trip(&key.0, &key.1, &key.2, &key.3) else { return i64::MAX };
+        let from = trip.at(0) - chrono::Duration::seconds(TRIP_EARLY_S);
+        let to = trip.at(trip.stops.len() - 1) + chrono::Duration::seconds(TRIP_LATE_S);
+        if now < from {
+            (from - now).num_seconds()
+        } else if now > to {
+            (now - to).num_seconds()
+        } else {
+            0
+        }
     }
 
     pub async fn snapshot(&self) -> Snapshot {
-        let now = Instant::now();
+        self.snapshot_at(Instant::now(), Utc::now()).await
+    }
+
+    async fn snapshot_at(&self, now: Instant, utc_now: DateTime<Utc>) -> Snapshot {
         let mut vehicles = self.vehicles.write().await;
         vehicles.retain(|_, s| now.duration_since(s.seen) < STALE_AFTER);
         let mut progress = self.progress.write().await;
         progress.retain(|k, _| vehicles.values().any(|s| &trip_key(&s.update) == k));
-        let utc_now = Utc::now();
         let schedule = self.schedule.read().await.clone();
 
         // Coupled units share route, direction, trip start and operating day.
-        let mut groups: BTreeMap<(String, String, String, String), Vec<&VehicleState>> = BTreeMap::new();
+        let mut by_trip: BTreeMap<(String, String, String, String), Vec<&VehicleState>> = BTreeMap::new();
         for s in vehicles.values() {
             let u = &s.update;
-            groups
-                .entry((u.route.clone(), u.dir.clone(), u.start.clone(), u.oday.clone()))
-                .or_default()
-                .push(s);
+            by_trip.entry((u.route.clone(), u.dir.clone(), u.start.clone(), u.oday.clone())).or_default().push(s);
+        }
+        let mut groups: Vec<Group> = by_trip
+            .into_values()
+            .map(|members| {
+                let lead = *members.iter().max_by_key(|s| s.seen).unwrap();
+                Group { members, lead }
+            })
+            .collect();
+
+        // How plausible a group's trip is now: running by the timetable first, then the smallest delay.
+        let plausibility = |g: &Group| {
+            let key = trip_key(&g.lead.update);
+            let delay = Self::current_delay(&schedule, &key, progress.get(&key), utc_now);
+            (Self::off_schedule(&schedule, &key, utc_now), delay.map_or(i64::MAX, i64::abs))
+        };
+
+        // Join the halves of a coupled train that the feed put on different trips,
+        // keeping the more plausible trip.
+        let mut i = 0;
+        while i < groups.len() {
+            let mut j = i + 1;
+            while j < groups.len() {
+                let (a, b) = (&groups[i], &groups[j]);
+                let same_train = a.lead.update.route == b.lead.update.route
+                    && a.lead.update.dir == b.lead.update.dir
+                    && matches!((a.shift(), b.shift()), (Some((x, _)), Some((y, _))) if x == y)
+                    && matches!((a.position(), b.position()),
+                        (Some(p), Some(q)) if meters(p.0, p.1, q.0, q.1) < COUPLED_WITHIN_M);
+                if same_train {
+                    let b = groups.remove(j);
+                    let a = &mut groups[i];
+                    if plausibility(&b) < plausibility(a) {
+                        a.lead = b.lead;
+                    }
+                    a.members.extend(b.members);
+                } else {
+                    j += 1;
+                }
+            }
+            i += 1;
+        }
+
+        // Drop ghosts: standing still for a long time and not in service.
+        groups.retain(|g| {
+            let standing = g.members.iter().all(|s| now.duration_since(s.still_since) >= GHOST_AFTER);
+            let in_service = g.shift().is_some() && Self::off_schedule(&schedule, &trip_key(&g.lead.update), utc_now) == 0;
+            !standing || in_service
+        });
+
+        // A shift belongs to one train: if two separate trains claim it, the one
+        // that reported it last keeps it (the other unit has moved on to other work).
+        let mut owner: HashMap<u32, (usize, Instant)> = HashMap::new();
+        for (i, g) in groups.iter().enumerate() {
+            if let Some((shift, at)) = g.shift() {
+                let e = owner.entry(shift).or_insert((i, at));
+                if at > e.1 {
+                    *e = (i, at);
+                }
+            }
         }
 
         let mut trains: Vec<Train> = groups
-            .into_values()
-            .map(|mut members| {
-                members.sort_by_key(|s| s.update.veh);
-                let newest = members.iter().max_by_key(|s| s.seen).unwrap();
-                let u = &newest.update;
-                let units: Vec<u32> = members.iter().map(|s| s.update.veh).collect();
-                let key = trip_key(u);
+            .into_iter()
+            .enumerate()
+            .map(|(i, mut g)| {
+                g.members.sort_by_key(|s| s.update.veh);
+                let units: Vec<u32> = g.members.iter().map(|s| s.update.veh).collect();
+                let shift = g.shift().map(|(n, _)| n).filter(|n| owner.get(n).is_some_and(|o| o.0 == i));
+                let newest = &g.newest().update;
+                let lead = &g.lead.update;
+                let key = trip_key(lead);
                 Train {
                     delay: Self::current_delay(&schedule, &key, progress.get(&key), utc_now),
                     model: model_for(units[0]),
-                    shift: members.iter().find_map(|s| s.shift),
+                    shift,
                     units,
-                    route: u.route.clone(),
-                    direction: u.dir.clone(),
-                    headsign: u.headsign.clone(),
-                    start: u.start.clone(),
-                    lat: u.lat,
-                    lon: u.lon,
-                    speed: u.speed,
-                    heading: u.heading,
-                    last_seen: u.tst.clone(),
+                    route: lead.route.clone(),
+                    direction: lead.dir.clone(),
+                    headsign: lead.headsign.clone(),
+                    start: lead.start.clone(),
+                    lat: newest.lat,
+                    lon: newest.lon,
+                    speed: newest.speed,
+                    heading: newest.heading,
+                    last_seen: newest.tst.clone(),
                 }
             })
             .collect();
@@ -244,5 +374,79 @@ mod tests {
         let delays: Vec<i64> = progress.values().filter_map(|p| p.delay_s).collect();
         assert!(delays.len() >= 15, "only {} trips measured", delays.len());
         assert!(delays.iter().all(|d| d.abs() < 180), "{delays:?}");
+    }
+
+    fn unit(veh: u32, start: &str, shift: Option<u32>, lat: f64, lon: f64) -> Update {
+        Update {
+            veh,
+            route: "M2".into(),
+            route_id: "31M2".into(),
+            dir: "1".into(),
+            headsign: "Mellunmäki".into(),
+            start: start.into(),
+            oday: "2026-12-21".into(),
+            lat: Some(lat),
+            lon: Some(lon),
+            speed: Some(14.0),
+            heading: None,
+            shift,
+            tst: Some("2026-12-21T08:20:00Z".into()),
+        }
+    }
+
+    /// 10:20 in Helsinki on 2026-12-21.
+    fn morning() -> DateTime<Utc> {
+        "2026-12-21T08:20:00Z".parse().unwrap()
+    }
+
+    /// Seen live on 2026-12-21: one unit of a coupled pair reported the wrong trip,
+    /// and the pair showed as two trains, both with shift 8.
+    #[tokio::test]
+    async fn pair_split_across_trips_is_one_train_on_the_running_trip() {
+        let schedule = Schedule::load().unwrap();
+        assert!(schedule.trip("31M2", "1", "10:15", "2026-12-21").is_some());
+        let state = AppState::new(schedule);
+        let t0 = Instant::now();
+        state.apply_at(unit(215, "05:15", Some(8), 60.163906, 24.851299), t0).await;
+        state.apply_at(unit(221, "10:15", Some(8), 60.163755, 24.852154), t0).await;
+        let snap = state.snapshot_at(t0, morning()).await;
+        assert_eq!(snap.trains.len(), 1);
+        let t = &snap.trains[0];
+        assert_eq!((t.units.clone(), t.start.as_str(), t.shift), (vec![215, 221], "10:15", Some(8)));
+    }
+
+    #[tokio::test]
+    async fn a_shift_shown_on_two_separate_trains_stays_with_the_latest_report() {
+        let state = AppState::new(Schedule::load().unwrap());
+        let t0 = Instant::now();
+        state.apply_at(unit(301, "10:15", Some(8), 60.1638, 24.8520), t0).await;
+        state.apply_at(unit(302, "10:22", Some(8), 60.2100, 25.0800), t0 + Duration::from_secs(5)).await;
+        let snap = state.snapshot_at(t0 + Duration::from_secs(5), morning()).await;
+        let shift = |veh| snap.trains.iter().find(|t| t.units == [veh]).unwrap().shift;
+        assert_eq!((shift(301), shift(302)), (None, Some(8)));
+    }
+
+    #[tokio::test]
+    async fn a_train_parked_out_of_service_disappears() {
+        let state = AppState::new(Schedule::load().unwrap());
+        let t0 = Instant::now();
+        let later = t0 + Duration::from_secs(21 * 60);
+        // Parked without a shift: a ghost after 20 minutes.
+        state.apply_at(unit(150, "05:15", None, 60.2050, 25.1440), t0).await;
+        state.apply_at(unit(150, "05:15", None, 60.2050, 25.1441), later).await;
+        // Standing as long, but in service on a running trip: kept.
+        state.apply_at(unit(221, "10:15", Some(8), 60.1638, 24.8520), t0).await;
+        state.apply_at(unit(221, "10:15", Some(8), 60.1638, 24.8520), later).await;
+        // Without a shift but moving: kept.
+        state.apply_at(unit(160, "10:07", None, 60.1700, 24.9400), t0).await;
+        state.apply_at(unit(160, "10:07", None, 60.1900, 24.9900), later).await;
+        let snap = state.snapshot_at(later, morning()).await;
+        let mut units: Vec<u32> = snap.trains.iter().flat_map(|t| t.units.clone()).collect();
+        units.sort();
+        assert_eq!(units, vec![160, 221]);
+        // Not yet 20 minutes: still shown.
+        let state = AppState::new(Schedule::load().unwrap());
+        state.apply_at(unit(150, "05:15", None, 60.2050, 25.1440), t0).await;
+        assert_eq!(state.snapshot_at(t0 + Duration::from_secs(60), morning()).await.trains.len(), 1);
     }
 }

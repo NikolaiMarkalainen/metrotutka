@@ -33,6 +33,35 @@ Train train({required String route, required String headsign, required (double, 
 }
 
 void main() {
+  testWidgets('line view scrolls to the nearest station, and again when the app comes back', (tester) async {
+    Widget view() => MaterialApp(
+      home: Scaffold(
+        body: LineView(
+          snapshot: Snapshot(DateTime.now(), const []),
+          api: Api(),
+          stream: const Stream.empty(),
+          nearest: 'Vuosaari',
+        ),
+      ),
+    );
+    await tester.pumpWidget(view());
+    await tester.pumpAndSettle();
+    expect(find.text('Vuosaari').hitTestable(), findsWidgets);
+
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 20000));
+    await tester.pumpAndSettle();
+    expect(find.text('Vuosaari').hitTestable(), findsNothing);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Vuosaari').hitTestable(), findsWidgets);
+  });
+
   testWidgets('arrivals list shows a page per column, then loads more to the end of the day', (tester) async {
     final start = DateTime.now().toUtc().add(const Duration(minutes: 5));
     final timetable = DayTimetable.fromJson({

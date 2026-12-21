@@ -56,6 +56,16 @@ class UserLocation extends ChangeNotifier {
   }
 
   void _listen() {
+    // The phone's last known position gives the nearest station at once; a
+    // fresh fix can take several seconds, longer indoors.
+    unawaited(
+      Geolocator.getLastKnownPosition().then((p) {
+        if (p != null && nearest == null && _sub != null) {
+          nearest = nearestStation(p.latitude, p.longitude);
+          _set(LocationStatus.on);
+        }
+      }, onError: (Object _) {}),
+    );
     _sub?.cancel();
     _sub =
         Geolocator.getPositionStream(

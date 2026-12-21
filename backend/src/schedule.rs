@@ -227,7 +227,7 @@ fn trip_start(oday: &str, start: &str) -> Option<DateTime<Utc>> {
     Helsinki.from_local_datetime(&date.and_time(time)).earliest().map(|t| t.with_timezone(&Utc))
 }
 
-fn meters(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+pub(crate) fn meters(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     let dy = (lat2 - lat1) * 110_540.0;
     let dx = (lon2 - lon1) * 111_320.0 * lat1.to_radians().cos();
     (dx * dx + dy * dy).sqrt()
