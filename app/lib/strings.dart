@@ -76,6 +76,8 @@ abstract final class S {
   static String versionInfo(String app, String? backend) => '$app · ${backend ?? '?'}';
   static const devBuild = 'kehitysversio';
   static String updateAvailable(String version) => 'Uusi versio $version saatavilla';
+  static const checkUpdates = 'Tarkista päivitykset';
+  static const checkUpdatesHint = 'Avaa uusimman version GitHubissa';
   static const download = 'Lataa';
 
   // Model colour picker.

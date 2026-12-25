@@ -20,6 +20,9 @@ const appKey = String.fromEnvironment('APP_KEY');
 /// App version and build number, set at build time (tools/build_apk.sh and the
 /// GitHub build). Empty in development runs.
 const appVersion = String.fromEnvironment('APP_VERSION');
+
+/// The newest release on GitHub, where the APK can be downloaded by hand.
+const releasesUrl = 'https://github.com/NikolaiMarkalainen/metrotutka/releases/latest';
 const appBuild = String.fromEnvironment('APP_BUILD');
 
 Map<String, String> get _keyHeaders => appKey.isEmpty ? const {} : {'x-app-key': appKey};

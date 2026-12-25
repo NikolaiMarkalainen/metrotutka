@@ -45,14 +45,15 @@ pub fn parse(json: &[u8]) -> Option<AppRelease> {
     Some(AppRelease { version: version.to_string(), build: build.parse().ok()?, url })
 }
 
-/// Check GitHub every 30 minutes (well inside its limit of 60 unauthenticated calls an hour).
+/// Check GitHub every 5 minutes (12 calls an hour, well inside its limit of 60
+/// unauthenticated calls an hour), so phones hear of a new release soon after it is published.
 pub async fn run(state: AppState, url: String) {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .user_agent("metrotutka-backend")
         .build()
         .expect("http client");
-    let mut tick = tokio::time::interval(Duration::from_secs(30 * 60));
+    let mut tick = tokio::time::interval(Duration::from_secs(5 * 60));
     loop {
         tick.tick().await;
         let result = async {

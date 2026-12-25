@@ -2326,7 +2326,7 @@ class SettingsView extends StatelessWidget {
           if (release case final r?)
             ListTile(
               leading: const Icon(Icons.system_update),
-              title: Text(S.updateAvailable(r.version)),
+              title: Text(S.updateAvailable('${r.version} (${r.build})')),
               trailing: FilledButton.tonal(
                 onPressed: () => launchUrl(Uri.parse(r.url), mode: LaunchMode.externalApplication),
                 child: const Text(S.download),
@@ -2336,6 +2336,13 @@ class SettingsView extends StatelessWidget {
             leading: const Icon(Icons.info_outline),
             title: const Text(S.appTitle),
             subtitle: Text(S.versionInfo(appBuild.isEmpty ? S.devBuild : '$appVersion ($appBuild)', backend)),
+          ),
+          ListTile(
+            key: const ValueKey('settingsCheckUpdates'),
+            leading: const Icon(Icons.open_in_new),
+            title: const Text(S.checkUpdates),
+            subtitle: const Text(S.checkUpdatesHint),
+            onTap: () => launchUrl(Uri.parse(releasesUrl), mode: LaunchMode.externalApplication),
           ),
           const ListTile(
             leading: Icon(Icons.dataset_outlined),

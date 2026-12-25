@@ -77,7 +77,7 @@ git checkout release && git merge --ff-only main && git push origin release && g
 ```
 
 Users of an older build see an update notice in the app (the backend checks
-GitHub for the latest release every 30 minutes). It needs the repository secrets `APP_KEY`,
+GitHub for the latest release every 5 minutes). It needs the repository secrets `APP_KEY`,
 `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`.
 
 The published APK carries the app key, so anyone can extract it: the key then
