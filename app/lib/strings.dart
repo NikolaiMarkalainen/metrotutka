@@ -103,6 +103,7 @@ abstract final class S {
     'Ruskea',
     'Vaaleanharmaa',
     'Musta',
+    'Liuskeenharmaa',
   ];
   static String showMore(int left) => 'Näytä lisää ($left)';
   static const endOfDay = 'Ei enempää junia tänään.';
@@ -126,6 +127,10 @@ abstract final class S {
   static const settingsColors = 'Junamallien värit';
   static const settingsAbout = 'Tietoja';
   static const settingsStations = 'Asemat';
+  static const settingsLineView = 'Linja-näkymä';
+  static const showLineHeader = 'Näytä suunnat ja mallien selite';
+  static const showLineHeaderHint =
+      'Itään- ja Länteen-otsikot sekä mallien selite näkymän yläosassa. Piilota, kun näkymä on jo tuttu.';
   static const shortStationNames = 'Lyhyet asemien nimet';
   static const shortStationNamesHint = 'Esimerkiksi Rautatientori → RT ja Itäkeskus → IK.';
 
@@ -167,6 +172,9 @@ abstract final class S {
   };
   static const resetColors = 'Palauta kaikki oletusvärit';
   static const uniformColor = 'Sama väri kaikille junille';
+  static const allTrains = 'Kaikki junat';
+  static const allTrainsColorTitle = 'Kaikkien junien väri';
+  static const changeAllTrainsColor = 'Vaihda kaikkien junien väri';
   static const uniformColorHint = 'Malli näkyy pillerin pisteistä: yksi M100, kaksi M200, kolme M300.';
   static const locationPrivacy = 'Sijaintisi pysyy puhelimessa, eikä sitä lähetetä minnekään.';
   static const nextTrainsHint = 'Lähimmän asemasi seuraavat junat näytön yläosassa.';

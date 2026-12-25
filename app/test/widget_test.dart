@@ -161,6 +161,22 @@ void main() {
     // No colours to tap while every train has the same colour.
     expect(find.byKey(const ValueKey('colorKey-M300')), findsNothing);
     expect(ModelColors(prefs).uniform, isTrue); // next launch
+    // The shared colour can be changed too, from the key, and is saved.
+    await tester.tap(find.byKey(const ValueKey('colorKey-all')));
+    await tester.pumpAndSettle();
+    expect(find.text(S.allTrainsColorTitle), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('all-6'))); // green
+    await tester.pumpAndSettle();
+    for (final m in ModelColors.models) {
+      expect(modelColor(m), ModelColors.choices[6]);
+    }
+    expect(ModelColors(prefs).of('M100'), ModelColors.choices[6]);
+    expect(modelColors.isDefault, isFalse); // M300 is still red underneath
+    await tester.tap(find.text(S.resetColor));
+    await tester.pumpAndSettle();
+    expect(modelColor('M200'), ModelColors.uniformColor);
+    Navigator.of(tester.element(find.text(S.allTrainsColorTitle))).pop();
+    await tester.pumpAndSettle();
     modelColors.uniform = false;
     await tester.pump();
     expect(modelColor('M300'), ModelColors.choices[9]);
@@ -259,6 +275,24 @@ void main() {
     );
     expect(find.text(S.versionInfo(S.devBuild, 'abc1234')), findsOneWidget);
     expect(S.versionInfo('1.0.0 (30)', 'da02789'), '1.0.0 (30) · da02789');
+  });
+
+  testWidgets('the lane header and hint can be hidden in the line view', (tester) async {
+    Widget view() => MaterialApp(
+      home: Scaffold(
+        body: LineView(snapshot: Snapshot(DateTime.now(), const []), api: Api(), stream: const Stream.empty()),
+      ),
+    );
+    lineHeader = SavedFlag(null, 'showLineHeader', initial: true);
+    await tester.pumpWidget(view());
+    expect(find.byType(LaneHeader), findsOneWidget);
+    expect(find.text(S.legendHint), findsOneWidget);
+    lineHeader.toggle();
+    await tester.pumpWidget(view());
+    expect(find.byType(LaneHeader), findsNothing);
+    expect(find.text(S.legendHint), findsNothing);
+    expect(find.text('Kivenlahti'), findsWidgets); // the line itself is still there
+    lineHeader = SavedFlag(null, 'showLineHeader', initial: true);
   });
 
   testWidgets('line view scrolls to the nearest station, and again when the app comes back', (tester) async {

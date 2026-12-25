@@ -20,6 +20,7 @@ Future<void> main() async {
   final prefs = await SharedPreferences.getInstance();
   modelColors = ModelColors(prefs);
   stationNames = StationNames(prefs);
+  lineHeader = SavedFlag(prefs, 'showLineHeader', initial: true);
   final location = UserLocation(prefs);
   runApp(
     MetrotutkaApp(
@@ -35,13 +36,14 @@ Future<void> main() async {
 /// Light / dark / follow-system choice, remembered between launches.
 /// An on/off choice remembered between launches.
 class SavedFlag extends ValueNotifier<bool> {
-  SavedFlag(this._prefs, this._key, {required bool initial}) : super(_prefs.getBool(_key) ?? initial);
-  final SharedPreferences _prefs;
+  /// Without [prefs] (tests) the value lives in memory only.
+  SavedFlag(this._prefs, this._key, {required bool initial}) : super(_prefs?.getBool(_key) ?? initial);
+  final SharedPreferences? _prefs;
   final String _key;
 
   void toggle() {
     value = !value;
-    _prefs.setBool(_key, value);
+    _prefs?.setBool(_key, value);
   }
 }
 
@@ -104,7 +106,7 @@ final darkScheme = () {
 class ModelColors extends ChangeNotifier {
   /// Without [prefs] (tests) the choice lives in memory only.
   ModelColors([this._prefs]) {
-    for (final m in models) {
+    for (final m in [...models, all]) {
       if (_prefs?.getInt(_key(m)) case final v?) _chosen[m] = Color(v);
     }
     _uniform = _prefs?.getBool(_uniformKey) ?? false;
@@ -112,9 +114,13 @@ class ModelColors extends ChangeNotifier {
 
   static const _uniformKey = 'modelColor.uniform';
 
-  /// The one colour every train gets when [uniform] is on: a neutral slate,
-  /// not near the orange line colour, readable with white text in both themes.
+  /// The default for the one colour every train gets when [uniform] is on: a
+  /// neutral slate, not near the orange line colour, readable with white text
+  /// in both themes. The user can change it like a model colour, under [all].
   static const uniformColor = Color(0xFF455A64);
+
+  /// The colour key for "all trains": the shared colour used when [uniform] is on.
+  static const all = 'all';
 
   bool _uniform = false;
 
@@ -138,6 +144,7 @@ class ModelColors extends ChangeNotifier {
     'M100': Color(0xFF546E7A), // slate blue-grey: the oldest trains
     'M200': Color(0xFF00897B), // teal
     'M300': Color(0xFF5E35B1), // deep violet: the newest trains
+    all: uniformColor,
   };
 
   /// The colours offered in the picker, in the order of [S.colorNames].
@@ -156,11 +163,15 @@ class ModelColors extends ChangeNotifier {
     Color(0xFF6D4C41), // brown
     Color(0xFFB0BEC5), // light grey
     Color(0xFF212121), // black
+    uniformColor, // slate: the default shared colour
   ];
 
   static String _key(String model) => 'modelColor.$model';
 
-  Color of(String model) => _uniform ? uniformColor : _chosen[model] ?? defaults[model] ?? Colors.black54;
+  Color of(String model) {
+    final key = _uniform ? all : model;
+    return _chosen[key] ?? defaults[key] ?? Colors.black54;
+  }
 
   /// The Finnish name of [model]'s colour, as shown in the picker.
   String nameOf(String model) {
@@ -168,7 +179,8 @@ class ModelColors extends ChangeNotifier {
     return i < 0 ? S.customColor : S.colorNames[i];
   }
 
-  bool get isDefault => _chosen.isEmpty;
+  /// No model colour changed (the shared colour has its own reset).
+  bool get isDefault => models.every(isDefaultFor);
 
   bool isDefaultFor(String model) => !_chosen.containsKey(model);
 
@@ -217,6 +229,10 @@ class StationNames extends ChangeNotifier {
 /// The app's station name choice (set up in [main]).
 StationNames stationNames = StationNames();
 
+/// Show the Linja view's lane header (directions and model key) and the hint
+/// under it. Users who know the view can hide them for more room.
+SavedFlag lineHeader = SavedFlag(null, 'showLineHeader', initial: true);
+
 /// [name] as shown in the compact views: its short code when the user chose
 /// short names, else the full name. Titles and details keep the full name.
 String stationLabel(String name) => stationNames.short ? (S.stationShort[name] ?? name) : name;
@@ -237,7 +253,7 @@ class MetrotutkaApp extends StatelessWidget {
   Widget build(BuildContext context) {
     // Rebuilt when the theme or a model colour changes.
     return ListenableBuilder(
-      listenable: Listenable.merge([theme, modelColors, stationNames]),
+      listenable: Listenable.merge([theme, modelColors, stationNames, lineHeader]),
       builder: (context, _) => MaterialApp(
         title: S.appTitle,
         // Finnish only: see "Language: Finnish only" in docs/CONCEPT.md.
@@ -282,6 +298,8 @@ class _HomePageState extends State<HomePage> {
 
   /// Destination chosen from each lane header (null = all trains in that direction).
   /// Kept here so the next-arrival strip follows the same choice.
+  /// Lane destination choices. They only apply while the lane header, where
+  /// they are picked, is shown.
   String? westTo, eastTo;
 
   /// Today's timetable, for trains not running yet. Refetched every 30 minutes
@@ -368,13 +386,13 @@ class _HomePageState extends State<HomePage> {
                         timetable: timetable,
                         open: widget.nextTrains.value,
                         onToggle: () => setState(widget.nextTrains.toggle),
-                        westTo: westTo,
-                        eastTo: eastTo,
+                        westTo: lineHeader.value ? westTo : null,
+                        eastTo: lineHeader.value ? eastTo : null,
                         onTap: () => showArrivals(
                           context,
                           station: location.nearest!.station,
-                          westTo: westTo,
-                          eastTo: eastTo,
+                          westTo: lineHeader.value ? westTo : null,
+                          eastTo: lineHeader.value ? eastTo : null,
                           timetable: timetable,
                           api: api,
                           stream: stream,
@@ -391,8 +409,8 @@ class _HomePageState extends State<HomePage> {
                               stream: stream,
                               query: search.text.trim(),
                               nearest: location.nearest?.station,
-                              westTo: westTo,
-                              eastTo: eastTo,
+                              westTo: lineHeader.value ? westTo : null,
+                              eastTo: lineHeader.value ? eastTo : null,
                               timetable: timetable,
                               onDestination: (west, to) => setState(() => west ? westTo = to : eastTo = to),
                             )
@@ -1209,13 +1227,14 @@ class _LineViewState extends State<LineView> {
     // The lane header stays pinned at the top; everything below it scrolls.
     return Column(
       children: [
-        LaneHeader(
-          westTo: westTo,
-          eastTo: eastTo,
-          westOptions: westOptions,
-          eastOptions: eastOptions,
-          onChanged: widget.onDestination,
-        ),
+        if (lineHeader.value)
+          LaneHeader(
+            westTo: westTo,
+            eastTo: eastTo,
+            westOptions: westOptions,
+            eastOptions: eastOptions,
+            onChanged: widget.onDestination,
+          ),
         // A plain scroll view builds every row, so the matched chip can be scrolled to.
         Expanded(
           child: SingleChildScrollView(
@@ -1225,7 +1244,7 @@ class _LineViewState extends State<LineView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (query.isNotEmpty && matches.isEmpty) ShiftNotFound(query: query),
-                const Legend(),
+                if (lineHeader.value) const Legend(),
                 for (var i = 0; i < trunkStations.length; i++) ...[
                   station(trunkStations[i], first: i == 0),
                   if (i + 1 < trunkStations.length) ...gap(trunkStations[i], trunkStations[i + 1]),
@@ -1953,26 +1972,35 @@ class ModelColorKey extends StatelessWidget {
     // One colour for all: the key shows each model's dots instead, and there
     // are no colours to change.
     if (modelColors.uniform) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final m in ModelColors.models)
-              Padding(
-                key: ValueKey('dotKey-$m'),
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(width: 30, child: ModelPips(model: m, size: 8)),
-                    const SizedBox(width: 6),
-                    Text(m, style: style),
-                  ],
-                ),
-              ),
-          ],
+      // Tapping the key changes the one colour all trains share.
+      return Tooltip(
+        message: S.changeAllTrainsColor,
+        child: InkWell(
+          key: const ValueKey('colorKey-all'),
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => showModelColor(context, ModelColors.all),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final m in ModelColors.models)
+                  Padding(
+                    key: ValueKey('dotKey-$m'),
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(width: 30, child: ModelPips(model: m, size: 8)),
+                        const SizedBox(width: 6),
+                        Text(m, style: style),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       );
     }
@@ -2027,7 +2055,12 @@ void showModelColor(BuildContext context, String model) {
                 children: [
                   ModelDot(model: model, radius: 10),
                   const SizedBox(width: 10),
-                  Flexible(child: Text(S.modelColorTitle(model), style: Theme.of(context).textTheme.titleLarge)),
+                  Flexible(
+                    child: Text(
+                      model == ModelColors.all ? S.allTrainsColorTitle : S.modelColorTitle(model),
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 16),
@@ -2311,7 +2344,7 @@ class SettingsView extends StatelessWidget {
       child: Text(title, style: text.titleSmall?.copyWith(color: scheme.primary)),
     );
     return ListenableBuilder(
-      listenable: Listenable.merge([theme, location, nextTrains, modelColors, stationNames]),
+      listenable: Listenable.merge([theme, location, nextTrains, modelColors, stationNames, lineHeader]),
       builder: (context, _) => ListView(
         children: [
           heading(S.settingsLook),
@@ -2336,7 +2369,16 @@ class SettingsView extends StatelessWidget {
             value: modelColors.uniform,
             onChanged: (v) => modelColors.uniform = v,
           ),
-          // The colour choices are hidden while every train has the same colour.
+          // While every train has the same colour, only that colour can be changed.
+          if (modelColors.uniform)
+            ListTile(
+              key: const ValueKey('settingsColor-all'),
+              leading: ModelDot(model: ModelColors.all, radius: 12),
+              title: const Text(S.allTrains),
+              subtitle: Text(modelColors.nameOf(ModelColors.all)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => showModelColor(context, ModelColors.all),
+            ),
           if (!modelColors.uniform) ...[
             for (final m in ModelColors.models)
               ListTile(
@@ -2358,6 +2400,14 @@ class SettingsView extends StatelessWidget {
               ),
             ),
           ],
+          heading(S.settingsLineView),
+          SwitchListTile(
+            key: const ValueKey('settingsLineHeader'),
+            title: const Text(S.showLineHeader),
+            subtitle: const Text(S.showLineHeaderHint),
+            value: lineHeader.value,
+            onChanged: (_) => lineHeader.toggle(),
+          ),
           heading(S.settingsStations),
           SwitchListTile(
             key: const ValueKey('settingsShortNames'),
