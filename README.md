@@ -70,7 +70,10 @@ secrets.
 Pushes to `main` that touch `app/` run `.github/workflows/app.yml`, which
 analyzes and tests the app. Releases come from the `release` branch: a push
 there also builds a signed APK and publishes it as the latest release
-(`app-<version>-<build>`). To ship what is on main:
+(`app-<version>-<build>`). Its notes, in Finnish and English, list the changes from
+`RELEASE_NOTES.md` (rewrite it before each release; if it is unchanged, the
+commit subjects since the previous release are listed instead), then how to
+install and update (`tools/release_notes.py`). To ship what is on main:
 
 ```bash
 git checkout release && git merge --ff-only main && git push origin release && git checkout main
