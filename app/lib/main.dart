@@ -107,6 +107,24 @@ class ModelColors extends ChangeNotifier {
     for (final m in models) {
       if (_prefs?.getInt(_key(m)) case final v?) _chosen[m] = Color(v);
     }
+    _uniform = _prefs?.getBool(_uniformKey) ?? false;
+  }
+
+  static const _uniformKey = 'modelColor.uniform';
+
+  /// The one colour every train gets when [uniform] is on: a neutral slate,
+  /// not near the orange line colour, readable with white text in both themes.
+  static const uniformColor = Color(0xFF455A64);
+
+  bool _uniform = false;
+
+  /// One colour for all trains; the model then shows only in the pill's dots.
+  /// The chosen model colours are kept for when it is turned off again.
+  bool get uniform => _uniform;
+  set uniform(bool on) {
+    _uniform = on;
+    _prefs?.setBool(_uniformKey, on);
+    notifyListeners();
   }
 
   final SharedPreferences? _prefs;
@@ -142,7 +160,7 @@ class ModelColors extends ChangeNotifier {
 
   static String _key(String model) => 'modelColor.$model';
 
-  Color of(String model) => _chosen[model] ?? defaults[model] ?? Colors.black54;
+  Color of(String model) => _uniform ? uniformColor : _chosen[model] ?? defaults[model] ?? Colors.black54;
 
   /// The Finnish name of [model]'s colour, as shown in the picker.
   String nameOf(String model) {
@@ -1924,9 +1942,40 @@ class VersionLine extends StatelessWidget {
 class ModelColorKey extends StatelessWidget {
   const ModelColorKey({super.key});
 
+  // Listens itself: it is const inside the lane header, so the app-wide
+  // rebuild does not reach it when the one-colour setting changes.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: modelColors, builder: (context, _) => _build(context));
+
+  Widget _build(BuildContext context) {
     final style = Theme.of(context).textTheme.labelMedium;
+    // One colour for all: the key shows each model's dots instead, and there
+    // are no colours to change.
+    if (modelColors.uniform) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final m in ModelColors.models)
+              Padding(
+                key: ValueKey('dotKey-$m'),
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(width: 30, child: ModelPips(model: m, size: 8)),
+                    const SizedBox(width: 6),
+                    Text(m, style: style),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
       child: Column(
@@ -2280,25 +2329,35 @@ class SettingsView extends StatelessWidget {
               onTap: () => theme.set(mode),
             ),
           heading(S.settingsColors),
-          for (final m in ModelColors.models)
-            ListTile(
-              key: ValueKey('settingsColor-$m'),
-              leading: ModelDot(model: m, radius: 12),
-              title: Text(m),
-              subtitle: Text(modelColors.nameOf(m)),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => showModelColor(context, m),
-            ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: TextButton(
-                onPressed: modelColors.isDefault ? null : modelColors.reset,
-                child: const Text(S.resetColors),
+          SwitchListTile(
+            key: const ValueKey('settingsUniformColor'),
+            title: const Text(S.uniformColor),
+            subtitle: const Text(S.uniformColorHint),
+            value: modelColors.uniform,
+            onChanged: (v) => modelColors.uniform = v,
+          ),
+          // The colour choices are hidden while every train has the same colour.
+          if (!modelColors.uniform) ...[
+            for (final m in ModelColors.models)
+              ListTile(
+                key: ValueKey('settingsColor-$m'),
+                leading: ModelDot(model: m, radius: 12),
+                title: Text(m),
+                subtitle: Text(modelColors.nameOf(m)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showModelColor(context, m),
+              ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: TextButton(
+                  onPressed: modelColors.isDefault ? null : modelColors.reset,
+                  child: const Text(S.resetColors),
+                ),
               ),
             ),
-          ),
+          ],
           heading(S.settingsStations),
           SwitchListTile(
             key: const ValueKey('settingsShortNames'),

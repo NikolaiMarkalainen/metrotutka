@@ -141,6 +141,33 @@ void main() {
     modelColors = ModelColors();
   });
 
+  testWidgets('one colour for all trains: saved, keeps the model colours, key shows dots', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    modelColors = ModelColors(prefs);
+    modelColors.set('M300', ModelColors.choices[9]);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: Center(child: ModelColorKey())),
+      ),
+    );
+    expect(find.byKey(const ValueKey('colorKey-M300')), findsOneWidget);
+    modelColors.uniform = true;
+    await tester.pump();
+    for (final m in ModelColors.models) {
+      expect(modelColor(m), ModelColors.uniformColor);
+      expect(find.byKey(ValueKey('dotKey-$m')), findsOneWidget);
+    }
+    // No colours to tap while every train has the same colour.
+    expect(find.byKey(const ValueKey('colorKey-M300')), findsNothing);
+    expect(ModelColors(prefs).uniform, isTrue); // next launch
+    modelColors.uniform = false;
+    await tester.pump();
+    expect(modelColor('M300'), ModelColors.choices[9]);
+    expect(find.byKey(const ValueKey('colorKey-M300')), findsOneWidget);
+    modelColors = ModelColors();
+  });
+
   testWidgets('the custom picker sets any colour, keeps the hue at grey and follows swatches', (tester) async {
     modelColors = ModelColors();
     tester.view.physicalSize = const Size(1080, 2400);

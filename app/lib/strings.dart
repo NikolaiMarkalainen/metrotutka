@@ -166,6 +166,8 @@ abstract final class S {
     'Mellunmäki': 'MM',
   };
   static const resetColors = 'Palauta kaikki oletusvärit';
+  static const uniformColor = 'Sama väri kaikille junille';
+  static const uniformColorHint = 'Malli näkyy pillerin pisteistä: yksi M100, kaksi M200, kolme M300.';
   static const locationPrivacy = 'Sijaintisi pysyy puhelimessa, eikä sitä lähetetä minnekään.';
   static const nextTrainsHint = 'Lähimmän asemasi seuraavat junat näytön yläosassa.';
   static const dataSource = 'Tiedot: HSL';
