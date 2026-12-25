@@ -141,6 +141,50 @@ void main() {
     modelColors = ModelColors();
   });
 
+  testWidgets('the custom picker sets any colour, keeps the hue at grey and follows swatches', (tester) async {
+    modelColors = ModelColors();
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: Center(child: ModelColorKey())),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('colorKey-M100')));
+    await tester.pumpAndSettle();
+    expect(find.text(S.customColor), findsOneWidget);
+    final hue = find.byKey(const ValueKey('picker-hue'));
+    final square = find.byKey(const ValueKey('picker-square'));
+    // Pick a hue a third of the way along (green), then the square's top-right corner.
+    final bar = tester.getRect(hue);
+    await tester.tapAt(Offset(bar.left + bar.width / 3, bar.center.dy));
+    await tester.pump();
+    final box = tester.getRect(square);
+    await tester.tapAt(box.topRight + const Offset(-1, 1));
+    await tester.pump();
+    var hsv = HSVColor.fromColor(modelColor('M100'));
+    expect(hsv.hue, closeTo(120, 3));
+    expect(hsv.saturation, greaterThan(0.95));
+    expect(hsv.value, greaterThan(0.95));
+    expect(modelColors.nameOf('M100'), S.customColor);
+    // Drag to white (top-left) and back: the hue is still green.
+    await tester.tapAt(box.topLeft + const Offset(1, 1));
+    await tester.pump();
+    await tester.tapAt(box.topRight + const Offset(-1, 1));
+    await tester.pump();
+    expect(HSVColor.fromColor(modelColor('M100')).hue, closeTo(120, 3));
+    // A swatch moves the picker to that colour.
+    await tester.tap(find.byKey(const ValueKey('M100-9'))); // red
+    await tester.pump();
+    expect(modelColor('M100'), ModelColors.choices[9]);
+    await tester.tapAt(box.center);
+    await tester.pump();
+    hsv = HSVColor.fromColor(modelColor('M100'));
+    expect(hsv.hue, closeTo(HSVColor.fromColor(ModelColors.choices[9]).hue, 1));
+    modelColors = ModelColors();
+  });
+
   test('an update is offered only for a newer build of a numbered build', () {
     const latest = AppRelease('1.0.0', 31, 'https://example.org/a.apk');
     expect(newerRelease(latest, '30'), latest);

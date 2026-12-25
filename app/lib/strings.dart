@@ -82,6 +82,10 @@ abstract final class S {
   static String changeColor(String model) => 'Vaihda mallin $model väri';
   static String modelColorTitle(String model) => 'Mallin $model väri';
   static const resetColor = 'Palauta oletusväri';
+  static const customColor = 'Oma väri';
+  static const customColorHint = 'Valitse sävy palkista ja vaaleus ruudusta.';
+  static const hueLabel = 'Sävy';
+  static const shadeLabel = 'Värikylläisyys ja kirkkaus';
   static const colorNames = [
     'Siniharmaa',
     'Turkoosi',

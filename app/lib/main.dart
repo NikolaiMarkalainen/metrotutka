@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart' show EagerGestureRecognizer;
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -69,6 +70,36 @@ class ThemeController extends ValueNotifier<ThemeMode> {
 
 const metroOrange = Color(0xFFFF6319);
 
+/// Dark colours: orange stays the accent, but the backgrounds, lane tints and
+/// outlines come from a near-grey scheme, so dark mode is not brown-orange.
+final darkScheme = () {
+  final accent = ColorScheme.fromSeed(seedColor: metroOrange, brightness: Brightness.dark);
+  final grey = ColorScheme.fromSeed(
+    seedColor: metroOrange,
+    brightness: Brightness.dark,
+    dynamicSchemeVariant: DynamicSchemeVariant.neutral,
+  );
+  return accent.copyWith(
+    surface: grey.surface,
+    surfaceDim: grey.surfaceDim,
+    surfaceBright: grey.surfaceBright,
+    surfaceContainerLowest: grey.surfaceContainerLowest,
+    surfaceContainerLow: grey.surfaceContainerLow,
+    surfaceContainer: grey.surfaceContainer,
+    surfaceContainerHigh: grey.surfaceContainerHigh,
+    surfaceContainerHighest: grey.surfaceContainerHighest,
+    onSurface: grey.onSurface,
+    onSurfaceVariant: grey.onSurfaceVariant,
+    outline: grey.outline,
+    outlineVariant: grey.outlineVariant,
+    inverseSurface: grey.inverseSurface,
+    onInverseSurface: grey.onInverseSurface,
+    secondaryContainer: grey.secondaryContainer,
+    onSecondaryContainer: grey.onSecondaryContainer,
+    surfaceTint: Colors.transparent,
+  );
+}();
+
 /// Train model colours, chosen by the user and remembered between launches.
 class ModelColors extends ChangeNotifier {
   /// Without [prefs] (tests) the choice lives in memory only.
@@ -116,7 +147,7 @@ class ModelColors extends ChangeNotifier {
   /// The Finnish name of [model]'s colour, as shown in the picker.
   String nameOf(String model) {
     final i = choices.indexOf(of(model));
-    return i < 0 ? '' : S.colorNames[i];
+    return i < 0 ? S.customColor : S.colorNames[i];
   }
 
   bool get isDefault => _chosen.isEmpty;
@@ -201,7 +232,7 @@ class MetrotutkaApp extends StatelessWidget {
         ],
         themeMode: theme.value,
         theme: ThemeData(colorSchemeSeed: metroOrange, useMaterial3: true),
-        darkTheme: ThemeData(colorSchemeSeed: metroOrange, brightness: Brightness.dark, useMaterial3: true),
+        darkTheme: ThemeData(colorScheme: darkScheme, useMaterial3: true),
         home: HomePage(theme: theme, location: location, nextTrains: nextTrains),
       ),
     );
@@ -1504,26 +1535,30 @@ class ShiftBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final pill = Container(
       padding: EdgeInsets.symmetric(horizontal: fontSize * 0.6, vertical: fontSize * 0.15),
       decoration: BoxDecoration(
         color: modelColor(train.model),
         borderRadius: BorderRadius.circular(fontSize),
         border: Border.all(color: modelColor(train.model)),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            train.shortLabel,
-            style: TextStyle(color: modelTextColor(train.model), fontSize: fontSize, fontWeight: FontWeight.w600),
-          ),
-          if (modelDotCount(train.model) > 0) ...[
-            SizedBox(width: fontSize * 0.35),
-            ModelPips(model: train.model, size: fontSize * 0.4),
-          ],
-        ],
+      child: Text(
+        train.shortLabel,
+        style: TextStyle(color: modelTextColor(train.model), fontSize: fontSize, fontWeight: FontWeight.w600),
       ),
+    );
+    if (modelDotCount(train.model) == 0) return pill;
+    // The dots sit centred on the pill's bottom edge, half outside it.
+    final dot = fontSize * 0.5;
+    return Stack(
+      alignment: Alignment.bottomCenter,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(bottom: dot / 2),
+          child: pill,
+        ),
+        ModelPips(model: train.model, size: dot),
+      ],
     );
   }
 }
@@ -1537,9 +1572,14 @@ int modelDotCount(String model) => switch (model) {
   _ => 0,
 };
 
-/// The model's dots, in the pill's text colour.
+/// Fill and ring of the model dots: the same for every model and theme, so
+/// they read on any pill colour.
+const pipFill = Colors.white;
+const pipRing = Color(0xFF1C1B1F);
+
+/// The model's dots: white with a dark ring.
 class ModelPips extends StatelessWidget {
-  const ModelPips({super.key, required this.model, this.size = 5});
+  const ModelPips({super.key, required this.model, this.size = 6});
   final String model;
   final double size;
 
@@ -1553,8 +1593,12 @@ class ModelPips extends StatelessWidget {
           Container(
             width: size,
             height: size,
-            margin: EdgeInsets.only(left: i == 0 ? 0 : size * 0.4),
-            decoration: BoxDecoration(color: modelTextColor(model), shape: BoxShape.circle),
+            margin: EdgeInsets.only(left: i == 0 ? 0 : size * 0.3),
+            decoration: BoxDecoration(
+              color: pipFill,
+              shape: BoxShape.circle,
+              border: Border.all(color: pipRing, width: size * 0.18),
+            ),
           ),
       ],
     );
@@ -1920,10 +1964,11 @@ void showModelColor(BuildContext context, String model) {
   showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (context) => ListenableBuilder(
       listenable: modelColors,
       builder: (context, _) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1933,7 +1978,7 @@ void showModelColor(BuildContext context, String model) {
                 children: [
                   ModelDot(model: model, radius: 10),
                   const SizedBox(width: 10),
-                  Text(S.modelColorTitle(model), style: Theme.of(context).textTheme.titleLarge),
+                  Flexible(child: Text(S.modelColorTitle(model), style: Theme.of(context).textTheme.titleLarge)),
                 ],
               ),
               const SizedBox(height: 16),
@@ -1951,6 +1996,16 @@ void showModelColor(BuildContext context, String model) {
                     ),
                 ],
               ),
+              const SizedBox(height: 20),
+              Text(S.customColor, style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 2),
+              Text(S.customColorHint, style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 12),
+              HsvColorPicker(
+                key: ValueKey('picker-$model'),
+                color: modelColors.of(model),
+                onChanged: (c) => modelColors.set(model, c),
+              ),
               const SizedBox(height: 8),
               Align(
                 alignment: Alignment.centerRight,
@@ -1965,6 +2020,171 @@ void showModelColor(BuildContext context, String model) {
       ),
     ),
   );
+}
+
+/// A large free colour picker: a saturation and brightness square over a hue
+/// bar. It keeps its own hue, so dragging to grey or black and back does not
+/// lose the hue the user picked.
+class HsvColorPicker extends StatefulWidget {
+  const HsvColorPicker({super.key, required this.color, required this.onChanged});
+  final Color color;
+  final ValueChanged<Color> onChanged;
+
+  @override
+  State<HsvColorPicker> createState() => _HsvColorPickerState();
+}
+
+class _HsvColorPickerState extends State<HsvColorPicker> {
+  late HSVColor hsv = HSVColor.fromColor(widget.color);
+
+  @override
+  void didUpdateWidget(HsvColorPicker old) {
+    super.didUpdateWidget(old);
+    // A swatch or reset changed the colour from outside: follow it.
+    if (widget.color != hsv.toColor()) hsv = HSVColor.fromColor(widget.color);
+  }
+
+  void update(HSVColor next) {
+    setState(() => hsv = next);
+    widget.onChanged(next.toColor());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ring = Theme.of(context).colorScheme.outlineVariant;
+    Widget thumb(double size, Color fill) => IgnorePointer(
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: fill,
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 3),
+          boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 3)],
+        ),
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        final w = box.maxWidth;
+        const squareHeight = 200.0, barHeight = 32.0, thumbSize = 26.0;
+        void square(Offset p) {
+          update(hsv.withSaturation((p.dx / w).clamp(0.0, 1.0)).withValue(1 - (p.dy / squareHeight).clamp(0.0, 1.0)));
+        }
+
+        void bar(Offset p) => update(hsv.withHue((p.dx / w).clamp(0.0, 1.0) * 360));
+        final pure = HSVColor.fromAHSV(1, hsv.hue, 1, 1).toColor();
+        return Column(
+          children: [
+            Semantics(
+              label: S.shadeLabel,
+              child: _TouchArea(
+                key: const ValueKey('picker-square'),
+                onTouch: square,
+                child: SizedBox(
+                  height: squareHeight,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: ring),
+                            gradient: LinearGradient(colors: [Colors.white, pure]),
+                          ),
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            gradient: const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, Colors.black],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: hsv.saturation * w - thumbSize / 2,
+                        top: (1 - hsv.value) * squareHeight - thumbSize / 2,
+                        child: thumb(thumbSize, hsv.toColor()),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Semantics(
+              label: S.hueLabel,
+              child: _TouchArea(
+                key: const ValueKey('picker-hue'),
+                onTouch: bar,
+                child: SizedBox(
+                  height: barHeight,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(barHeight / 2),
+                            border: Border.all(color: ring),
+                            gradient: LinearGradient(
+                              colors: [
+                                for (var h = 0; h <= 360; h += 60) HSVColor.fromAHSV(1, h.toDouble(), 1, 1).toColor(),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: hsv.hue / 360 * w - thumbSize / 2,
+                        top: (barHeight - thumbSize) / 2,
+                        child: thumb(thumbSize, pure),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Reports every touch position at once, and claims the touch on contact so
+/// dragging inside it never scrolls the sheet around it.
+class _TouchArea extends StatelessWidget {
+  const _TouchArea({super.key, required this.onTouch, required this.child});
+  final ValueChanged<Offset> onTouch;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    // Opaque, so the rounded corners count as inside too.
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (e) => onTouch(e.localPosition),
+      onPointerMove: (e) => onTouch(e.localPosition),
+      child: RawGestureDetector(
+        behavior: HitTestBehavior.opaque,
+        gestures: {
+          EagerGestureRecognizer: GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(
+            EagerGestureRecognizer.new,
+            (_) {},
+          ),
+        },
+        child: child,
+      ),
+    );
+  }
 }
 
 /// One colour choice: a filled circle, ticked when selected.
