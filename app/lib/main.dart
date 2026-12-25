@@ -574,7 +574,7 @@ class NextTrainsBar extends StatelessWidget {
             ),
           ),
           // Same columns as the lane header below: the corner over the station
-          // names says the bar opens all arrivals, then westbound and eastbound.
+          // names says the bar opens all arrivals, then eastbound and westbound.
           if (open)
             Material(
               child: InkWell(
@@ -595,8 +595,7 @@ class NextTrainsBar extends StatelessWidget {
                           ),
                         ),
                       ),
-                      side(true),
-                      side(false),
+                      for (final west in laneOrder) side(west),
                     ],
                   ),
                 ),
@@ -608,8 +607,8 @@ class NextTrainsBar extends StatelessWidget {
   }
 }
 
-/// All trains on their way to [station], updating live: westbound in the left
-/// column, eastbound in the right, each soonest first. Live trains, then
+/// All trains on their way to [station], updating live: eastbound in the left
+/// column, westbound in the right, each soonest first. Live trains, then
 /// timetable trips to the end of the day, a few at a time ("Näytä lisää").
 void showArrivals(
   BuildContext context, {
@@ -771,7 +770,10 @@ class _ArrivalsSheetState extends State<ArrivalsSheet> {
               child: Text(S.arrivalsHint, style: text.bodySmall),
             ),
             IntrinsicHeight(
-              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [column(true), column(false)]),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [for (final west in laneOrder) column(west)],
+              ),
             ),
           ],
         );
@@ -1317,10 +1319,14 @@ class StationRow extends StatelessWidget {
 const railWidth = 28.0;
 const stationNameWidth = 92.0;
 
-/// Splits trains into a westbound and an eastbound column.
+/// The direction lanes from left to right: eastbound first, then westbound.
+/// Every two-column view (line, next trains, arrivals) uses this order.
+const laneOrder = [false, true];
+
+/// Splits trains into an eastbound and a westbound column.
 abstract final class Lanes {
   static List<Widget> of(List<Train> trains, void Function(Train) onTap, [Key? Function(Train)? chipKey]) => [
-    for (final west in [true, false])
+    for (final west in laneOrder)
       Expanded(
         child: LaneCell(
           west: west,
@@ -1438,8 +1444,7 @@ class LaneHeader extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(width: railWidth + stationNameWidth, child: ModelColorKey()),
-          head(true),
-          head(false),
+          for (final west in laneOrder) head(west),
         ],
       ),
     );
@@ -1506,10 +1511,52 @@ class ShiftBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(fontSize),
         border: Border.all(color: modelColor(train.model)),
       ),
-      child: Text(
-        train.shortLabel,
-        style: TextStyle(color: modelTextColor(train.model), fontSize: fontSize, fontWeight: FontWeight.w600),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            train.shortLabel,
+            style: TextStyle(color: modelTextColor(train.model), fontSize: fontSize, fontWeight: FontWeight.w600),
+          ),
+          if (modelDotCount(train.model) > 0) ...[
+            SizedBox(width: fontSize * 0.35),
+            ModelPips(model: train.model, size: fontSize * 0.4),
+          ],
+        ],
       ),
+    );
+  }
+}
+
+/// How many dots mark a model on its pill: one for M100, two for M200, three
+/// for M300, so the model reads without relying on colour alone.
+int modelDotCount(String model) => switch (model) {
+  'M100' => 1,
+  'M200' => 2,
+  'M300' => 3,
+  _ => 0,
+};
+
+/// The model's dots, in the pill's text colour.
+class ModelPips extends StatelessWidget {
+  const ModelPips({super.key, required this.model, this.size = 5});
+  final String model;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = modelDotCount(model);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < n; i++)
+          Container(
+            width: size,
+            height: size,
+            margin: EdgeInsets.only(left: i == 0 ? 0 : size * 0.4),
+            decoration: BoxDecoration(color: modelTextColor(model), shape: BoxShape.circle),
+          ),
+      ],
     );
   }
 }
