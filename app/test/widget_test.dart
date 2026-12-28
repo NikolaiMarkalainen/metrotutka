@@ -312,6 +312,76 @@ void main() {
     expect(find.byType(GapRow, skipOffstage: false), findsNWidgets(stations - 1));
   });
 
+  testWidgets('the two branches run side by side and fit a narrow phone', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // The test font is too wide for the lane header at this width; only the branches matter here.
+    lineHeader = SavedFlag(null, 'showLineHeader', initial: false);
+    addTearDown(() => lineHeader = SavedFlag(null, 'showLineHeader', initial: true));
+    Train at(int unit, String route, String from, String to, (double, double) p) => Train(
+      units: [unit],
+      model: 'M300',
+      route: route,
+      direction: to == 'Kivenlahti' || to == 'Tapiola' ? '2' : '1',
+      headsign: to,
+      start: '16:42',
+      from: from,
+      shift: 21,
+      lat: p.$1,
+      lon: p.$2,
+      delay: 720,
+      heldSecs: 20,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LineView(
+            snapshot: Snapshot(DateTime.now(), [
+              for (final (i, (name, route)) in const [('Rastila', 'M1'), ('Kontula', 'M2')].indexed) ...[
+                at(301 + i, route, 'Kivenlahti', route == 'M1' ? 'Vuosaari' : 'Mellunmäki', stationCoords[name]!),
+                at(311 + i, route, route == 'M1' ? 'Vuosaari' : 'Mellunmäki', 'Kivenlahti', stationCoords[name]!),
+              ],
+            ]),
+            api: Api(),
+            stream: const Stream.empty(),
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull); // no overflow
+    Rect row(String name) => tester.getRect(find.byWidgetPredicate((w) => w is StationRow && w.name == name));
+    for (var i = 0; i < 3; i++) {
+      final v = row(vuosaariBranch[i]), m = row(mellunmakiBranch[i]);
+      expect((v.top, v.bottom), (m.top, m.bottom));
+      expect(m.right, lessThanOrEqualTo(v.left));
+    }
+    // Each branch shows its own trains, one per direction.
+    for (final name in ['Rastila', 'Kontula']) {
+      final chips = find.descendant(
+        of: find.byWidgetPredicate((w) => w is StationRow && w.name == name),
+        matching: find.byType(TrainChip),
+      );
+      expect(chips, findsNWidgets(2));
+    }
+  });
+
+  testWidgets('the line runs in the middle, eastbound trains on its left and westbound on its right', (tester) async {
+    Train going(String to) => train(route: 'M1', headsign: to, at: stationCoords['Kamppi']!);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StationRow(name: 'Kamppi', trains: [going('Vuosaari'), going('Kivenlahti')], onTap: (_) {}),
+        ),
+      ),
+    );
+    final row = tester.getRect(find.byType(StationRow)), name = tester.getRect(find.text('Kamppi'));
+    expect(name.center.dx, closeTo(row.center.dx, 1));
+    Rect chip(bool west) => tester.getRect(find.byWidgetPredicate((w) => w is TrainChip && w.train.westbound == west));
+    expect(chip(false).right, lessThan(name.left));
+    expect(chip(true).left, greaterThan(name.right));
+  });
+
   testWidgets('the lane header and hint can be hidden in the line view', (tester) async {
     Widget view() => MaterialApp(
       home: Scaffold(

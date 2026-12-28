@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
@@ -657,7 +658,7 @@ class NextTrainsBar extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SizedBox(
-                        width: railWidth + stationNameWidth,
+                        width: nextTrainsLabelWidth,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                           child: Row(
@@ -1215,7 +1216,8 @@ class _LineViewState extends State<LineView> {
       child: Text(title, style: Theme.of(context).textTheme.labelLarge),
     );
 
-    Widget station(String name, {bool first = false, bool last = false}) => StationRow(
+    Widget station(String name, {bool first = false, bool last = false, bool compact = false}) => StationRow(
+      compact: compact,
       key: name == nearest ? nearestKey : null,
       name: name,
       isNearest: name == nearest,
@@ -1243,8 +1245,9 @@ class _LineViewState extends State<LineView> {
     // Trains between two adjacent stations, drawn on the line between their rows.
     // Every gap has its row even when empty, so a train moving from a station
     // into a gap (or back) does not shift the rows below it.
-    List<Widget> gap(String a, String b) => [
+    List<Widget> gap(String a, String b, {bool compact = false}) => [
       GapRow(
+        compact: compact,
         trains: byGap[gapKeyFor(a, b)] ?? const [],
         onTap: (t) => openDetail(context, t, api, stream),
         chipKey: chipKey,
@@ -1276,15 +1279,17 @@ class _LineViewState extends State<LineView> {
                   station(trunkStations[i], first: i == 0),
                   if (i + 1 < trunkStations.length) ...gap(trunkStations[i], trunkStations[i + 1]),
                 ],
-                for (final (title, branch) in [
-                  (S.towardsVuosaari, vuosaariBranch),
-                  (S.towardsMellunmaki, mellunmakiBranch),
-                ]) ...[
-                  section(title),
-                  for (var i = 0; i < branch.length; i++) ...[
-                    ...gap(i == 0 ? trunkStations.last : branch[i - 1], branch[i]),
-                    station(branch[i], last: i == branch.length - 1),
-                  ],
+                // The two branches run side by side, each on half the width.
+                const BranchFork(),
+                for (var i = 0; i < math.max(vuosaariBranch.length, mellunmakiBranch.length); i++) ...[
+                  BranchPair([
+                    for (final b in branchOrder)
+                      if (i < b.length) ...gap(i == 0 ? trunkStations.last : b[i - 1], b[i], compact: true) else null,
+                  ]),
+                  BranchPair([
+                    for (final b in branchOrder)
+                      if (i < b.length) station(b[i], last: i == b.length - 1, compact: true) else null,
+                  ]),
                 ],
                 if (unknown.isNotEmpty) ...[
                   section(S.positionUnknownSection),
@@ -1322,6 +1327,79 @@ class Legend extends StatelessWidget {
   }
 }
 
+/// Where the line splits after Itäkeskus: the rail forks into the two branches,
+/// each with its destination.
+class BranchFork extends StatelessWidget {
+  const BranchFork({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelLarge;
+    return CustomPaint(
+      painter: const _ForkPainter(),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 18, bottom: 6),
+        child: Row(
+          children: [
+            for (final title in const [S.towardsMellunmaki, S.towardsVuosaari])
+              Expanded(
+                child: Center(
+                  child: Container(
+                    color: Theme.of(context).colorScheme.surface,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(title, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ForkPainter extends CustomPainter {
+  const _ForkPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final line = Paint()
+      ..color = metroOrange
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4;
+    final trunk = size.width / 2;
+    final path = Path()
+      ..moveTo(trunk, 0)
+      ..lineTo(trunk, 8);
+    for (final side in const [-1, 1]) {
+      final x = trunk + side * size.width / 4;
+      path
+        ..moveTo(trunk, 8)
+        ..lineTo(x - side * 8, 8)
+        ..quadraticBezierTo(x, 8, x, 16)
+        ..lineTo(x, size.height);
+    }
+    canvas.drawPath(path, line);
+  }
+
+  @override
+  bool shouldRepaint(_ForkPainter oldDelegate) => false;
+}
+
+/// One row of each branch next to each other, equally high.
+class BranchPair extends StatelessWidget {
+  const BranchPair(this.cells, {super.key});
+  final List<Widget?> cells;
+
+  @override
+  Widget build(BuildContext context) => IntrinsicHeight(
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [for (final c in cells) Expanded(child: c ?? const SizedBox.shrink())],
+    ),
+  );
+}
+
 class StationRow extends StatelessWidget {
   const StationRow({
     super.key,
@@ -1334,12 +1412,16 @@ class StationRow extends StatelessWidget {
     this.isNearest = false,
     this.onStationTap,
     this.departures = const [],
+    this.compact = false,
   });
+
+  /// Half-width row for the side-by-side branches: the name goes above the lanes.
+  final bool compact;
 
   /// Timetable trips leaving from this station that no live train reports yet.
   final List<ScheduledTrip> departures;
 
-  /// Tapping the station's name or dot: shows the trains arriving there.
+  /// Tapping the station's name: shows the trains arriving there.
   final VoidCallback? onStationTap;
   final String name;
 
@@ -1353,64 +1435,61 @@ class StationRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: lineRowHeight),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    final lanes = Lanes.of(trains, onTap, chipKey: chipKey, departures: departures, compact: compact);
+    if (compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(height: compactNameHeight, child: _marker(context)),
+          LineRow(lanes: lanes, width: compactRailWidth, centre: last ? const SizedBox.shrink() : const Rail()),
+        ],
+      );
+    }
+    return LineRow(lanes: lanes, width: lineCentreWidth, centre: _marker(context));
+  }
+
+  /// The station's name on the line, in a frame of the line's colour.
+  Widget _marker(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = isNearest ? scheme.primary : null;
+    return InkWell(
+      onTap: onStationTap,
+      child: Tooltip(
+        message: S.stationArrivals(name),
+        child: Stack(
+          alignment: Alignment.center,
           children: [
-            InkWell(
-              onTap: onStationTap,
-              child: Tooltip(
-                message: S.stationArrivals(name),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      width: railWidth,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Positioned(
-                            top: first ? 20 : 0,
-                            bottom: last ? 20 : 0,
-                            child: Container(width: 4, color: metroOrange),
-                          ),
-                          if (isNearest)
-                            Icon(Icons.person_pin_circle, size: 26, color: Theme.of(context).colorScheme.primary)
-                          else
-                            Container(
-                              width: 12,
-                              height: 12,
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.surface,
-                                shape: BoxShape.circle,
-                                border: Border.all(color: metroOrange, width: 3),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(
-                      width: stationNameWidth,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            stationLabel(name),
-                            style: isNearest
-                                ? TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)
-                                : null,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+            Positioned.fill(
+              child: Column(
+                children: [
+                  Expanded(child: first ? const SizedBox.shrink() : const Rail()),
+                  Expanded(child: last ? const SizedBox.shrink() : const Rail()),
+                ],
               ),
             ),
-            ...Lanes.of(trains, onTap, chipKey: chipKey, departures: departures),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                color: scheme.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: color ?? metroOrange, width: 2),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isNearest) Icon(Icons.person_pin_circle, size: 16, color: color),
+                  Flexible(
+                    child: Text(
+                      stationLabel(name),
+                      textAlign: TextAlign.center,
+                      maxLines: compact ? 1 : 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12.5, fontWeight: isNearest ? FontWeight.bold : null, color: color),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -1418,13 +1497,54 @@ class StationRow extends StatelessWidget {
   }
 }
 
-const railWidth = 28.0;
+/// A piece of the line itself.
+class Rail extends StatelessWidget {
+  const Rail({super.key});
+
+  @override
+  Widget build(BuildContext context) => Center(child: Container(width: 4, color: metroOrange));
+}
+
+/// A row of the line view: the line in the middle, a direction's lane on each side.
+class LineRow extends StatelessWidget {
+  const LineRow({super.key, required this.lanes, required this.width, required this.centre});
+  final List<Widget> lanes;
+  final double width;
+  final Widget centre;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: lineRowHeight),
+    child: IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          lanes.first,
+          SizedBox(width: width, child: centre),
+          lanes.last,
+        ],
+      ),
+    ),
+  );
+}
+
+/// The middle of the line view: the line with the station names on it.
+const lineCentreWidth = 116.0;
+
+/// The branches after Itäkeskus, from left to right.
+const branchOrder = [mellunmakiBranch, vuosaariBranch];
+
+/// The rail and the station name line in the half-width branch columns.
+const compactRailWidth = 14.0;
+const compactNameHeight = 32.0;
 
 /// Height of every station and gap row on the line view: one train chip fits.
 /// All rows keep it whether or not a train is in them, so the line does not
 /// jump as trains move. A row grows only for two trains of one direction.
 const lineRowHeight = 60.0;
-const stationNameWidth = 92.0;
+
+/// The label column of the next-trains strip.
+const nextTrainsLabelWidth = 120.0;
 
 /// The direction lanes from left to right: eastbound first, then westbound.
 /// Every two-column view (line, next trains, arrivals) uses this order.
@@ -1437,18 +1557,22 @@ abstract final class Lanes {
     void Function(Train) onTap, {
     Key? Function(Train)? chipKey,
     List<ScheduledTrip> departures = const [],
+    bool compact = false,
   }) => [
     for (final west in laneOrder)
       Expanded(
         child: LaneCell(
           west: west,
+          compact: compact,
+          // Trains sit next to the line in the middle.
+          alignment: west == laneOrder.first ? Alignment.centerRight : Alignment.centerLeft,
           child: Wrap(
             spacing: 4,
             runSpacing: 4,
             children: [
               for (final t in trains.where((t) => t.westbound == west))
-                TrainChip(key: chipKey?.call(t), train: t, onTap: () => onTap(t)),
-              for (final d in departures.where((d) => d.westbound == west)) DepartureChip(trip: d),
+                TrainChip(key: chipKey?.call(t), train: t, onTap: () => onTap(t), compact: compact),
+              for (final d in departures.where((d) => d.westbound == west)) DepartureChip(trip: d, compact: compact),
             ],
           ),
         ),
@@ -1458,7 +1582,15 @@ abstract final class Lanes {
 
 /// One direction's column, with a faint tint so the two directions read as separate tracks.
 class LaneCell extends StatelessWidget {
-  const LaneCell({super.key, required this.west, required this.child});
+  const LaneCell({
+    super.key,
+    required this.west,
+    required this.child,
+    this.compact = false,
+    this.alignment = Alignment.centerLeft,
+  });
+  final bool compact;
+  final Alignment alignment;
   final bool west;
   final Widget child;
 
@@ -1467,8 +1599,8 @@ class LaneCell extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Container(
       color: west ? scheme.surfaceContainerLow : scheme.surfaceContainerHigh,
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-      alignment: Alignment.centerLeft,
+      padding: EdgeInsets.symmetric(horizontal: compact ? 2 : 4, vertical: 4),
+      alignment: alignment,
       child: child,
     );
   }
@@ -1556,8 +1688,9 @@ class LaneHeader extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(width: railWidth + stationNameWidth, child: ModelColorKey()),
-          for (final west in laneOrder) head(west),
+          head(laneOrder.first),
+          const SizedBox(width: lineCentreWidth, child: ModelColorKey()),
+          head(laneOrder.last),
         ],
       ),
     );
@@ -1586,28 +1719,20 @@ class DirectionIcon extends StatelessWidget {
 }
 
 class GapRow extends StatelessWidget {
-  const GapRow({super.key, required this.trains, required this.onTap, this.chipKey});
+  const GapRow({super.key, required this.trains, required this.onTap, this.chipKey, this.compact = false});
+
+  /// Half-width row for the side-by-side branches.
+  final bool compact;
   final List<Train> trains;
   final void Function(Train) onTap;
   final Key? Function(Train)? chipKey;
 
   @override
   Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: lineRowHeight),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: railWidth,
-              child: Center(child: Container(width: 4, color: metroOrange)),
-            ),
-            const SizedBox(width: stationNameWidth),
-            ...Lanes.of(trains, onTap, chipKey: chipKey),
-          ],
-        ),
-      ),
+    return LineRow(
+      lanes: Lanes.of(trains, onTap, chipKey: chipKey, compact: compact),
+      width: compact ? compactRailWidth : lineCentreWidth,
+      centre: const Rail(),
     );
   }
 }
@@ -1616,7 +1741,10 @@ class GapRow extends StatelessWidget {
 /// train has taken the trip: a "?" pill (the train and its model are not known
 /// yet), the line, the time to departure and the destination.
 class DepartureChip extends StatelessWidget {
-  const DepartureChip({super.key, required this.trip});
+  const DepartureChip({super.key, required this.trip, this.compact = false});
+
+  /// Narrow chip: the time takes the place of the destination.
+  final bool compact;
   final ScheduledTrip trip;
 
   @override
@@ -1651,17 +1779,19 @@ class DepartureChip extends StatelessWidget {
                 ),
                 const SizedBox(width: 4),
                 Text(trip.route, style: small),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      S.departsIn(secs < 0 ? 0 : secs),
-                      style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                if (!compact) ...[
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        S.departsIn(secs < 0 ? 0 : secs),
+                        style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                      ),
                     ),
                   ),
-                ),
+                ],
               ],
             ),
             Padding(
@@ -1672,12 +1802,20 @@ class DepartureChip extends StatelessWidget {
                   DirectionIcon(west: trip.westbound, size: 14),
                   const SizedBox(width: 4),
                   Flexible(
-                    child: Text(
-                      stationLabel(trip.headsign),
-                      style: small.copyWith(color: scheme.onSurfaceVariant),
-                      overflow: TextOverflow.ellipsis,
-                      maxLines: 1,
-                    ),
+                    child: compact
+                        ? FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              secs < 5 ? S.departsNow : S.eta(secs),
+                              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                            ),
+                          )
+                        : Text(
+                            stationLabel(trip.headsign),
+                            style: small.copyWith(color: scheme.onSurfaceVariant),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
                   ),
                 ],
               ),
@@ -1782,13 +1920,22 @@ String locationText(Train t) {
 }
 
 class TrainChip extends StatelessWidget {
-  const TrainChip({super.key, required this.train, required this.onTap});
+  const TrainChip({super.key, required this.train, required this.onTap, this.compact = false});
+
+  /// Narrow chip for the side-by-side branches: the time to the next station
+  /// takes the place of the destination, which the branch and line tell.
+  final bool compact;
   final Train train;
   final VoidCallback onTap;
+
+  /// In a narrow chip a full line (a late train) shrinks rather than overflows.
+  Widget _fit(Widget line) =>
+      compact ? FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: line) : line;
 
   @override
   Widget build(BuildContext context) {
     final c = modelColor(train.model);
+    final secs = train.secondsToNext(DateTime.now());
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
@@ -1804,34 +1951,36 @@ class TrainChip extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Top: shift, line and time to the next station.
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ShiftBadge(train: train, fontSize: 11),
-                const SizedBox(width: 4),
-                Text(train.route, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                if (train.lateMinutes case final m?) ...[
+            _fit(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ShiftBadge(train: train, fontSize: 11),
                   const SizedBox(width: 4),
-                  Text(
-                    S.lateShort(m),
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: lateColor(context)),
-                  ),
-                ],
-                if (train.secondsToNext(DateTime.now()) case final secs?) ...[
-                  const SizedBox(width: 5),
-                  // Shrinks a little rather than overflowing a narrow lane.
-                  Flexible(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        S.eta(secs),
-                        style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  Text(train.route, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                  if (train.lateMinutes case final m?) ...[
+                    const SizedBox(width: 4),
+                    Text(
+                      S.lateShort(m),
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: lateColor(context)),
+                    ),
+                  ],
+                  if (secs != null && !compact) ...[
+                    const SizedBox(width: 5),
+                    // Shrinks a little rather than overflowing a narrow lane.
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          S.eta(secs),
+                          style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
             // Bottom: direction arrow and destination, so the chip reads without the lane header.
             // Unit numbers are left to the detail screen.
@@ -1843,11 +1992,18 @@ class TrainChip extends StatelessWidget {
                   DirectionIcon(west: train.westbound, size: 14),
                   const SizedBox(width: 4),
                   Flexible(
-                    child: Text(
-                      stationLabel(train.headsign),
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-                      overflow: TextOverflow.ellipsis,
-                      maxLines: 1,
+                    child: _fit(
+                      compact && secs != null
+                          ? Text(
+                              S.eta(secs),
+                              style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                            )
+                          : Text(
+                              stationLabel(train.headsign),
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
                     ),
                   ),
                 ],
