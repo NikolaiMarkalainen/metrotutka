@@ -7,9 +7,7 @@ release. If this file is not changed for a release, the notes list the commit
 subjects instead.
 
 ## Suomeksi
-- Juna näkyy asemalla vasta, kun se on pysähtynyt sinne, ja siirtyy asemien väliin heti lähdettyään. Aiemmin juna näkyi asemalla noin 10 sekuntia liian aikaisin ja liian pitkään.
-- Linja-näkymä ei enää hypi junien liikkuessa: jokaisella asemalla ja asemaväleillä on nyt oma kiinteä paikkansa.
+- Linja-näkymän päätösasemilla näkyy seuraava lähtevä juna aikataulun mukaan: "?"-merkki, linja, aika lähtöön ja määränpää. Junan numero ja malli selviävät, kun juna lähtee.
 
 ## In English
-- A train now shows at a station only once it has stopped there, and moves between the stations as soon as it leaves. Before, it showed at the station about 10 seconds too early and too long.
-- The Linja view no longer jumps as trains move: every station and every gap between stations now has its own fixed place.
+- The Linja view now shows the next departure at each end of the line, from the timetable: a "?" mark, the line, the time to departure and the destination. The train's number and model show once it leaves.

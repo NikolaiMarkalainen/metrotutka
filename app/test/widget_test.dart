@@ -464,6 +464,101 @@ void main() {
     expect(next.scheduled!.start, '16:42');
   });
 
+  group('next departure from a line end', () {
+    Map<String, dynamic> trip(String route, String dir, String headsign, String start, String departs, int pattern) => {
+      'route': route,
+      'direction': dir,
+      'headsign': headsign,
+      'start': start,
+      'departs': departs,
+      'pattern': pattern,
+    };
+    final timetable = DayTimetable.fromJson({
+      'day': '2026-12-28',
+      'patterns': [
+        [
+          ['Vuosaari', 0],
+          ['Rastila', 120],
+          ['Kivenlahti', 2580],
+        ],
+        [
+          ['Kivenlahti', 0],
+          ['Espoonlahti', 120],
+          ['Vuosaari', 2580],
+        ],
+      ],
+      'trips': [
+        trip('M1', '2', 'Kivenlahti', '16:50', '2026-12-28T14:50:00Z', 0), // left 3 min ago
+        trip('M1', '2', 'Kivenlahti', '16:54', '2026-12-28T14:54:30Z', 0), // left 30 s ago, not live yet
+        trip('M1', '2', 'Kivenlahti', '16:58', '2026-12-28T14:58:00Z', 0),
+        trip('M1', '1', 'Vuosaari', '16:55', '2026-12-28T14:55:00Z', 1), // live already
+        trip('M1', '1', 'Vuosaari', '16:59', '2026-12-28T14:59:00Z', 1),
+        trip('M1', '1', 'Vuosaari', '17:40', '2026-12-28T15:40:00Z', 1), // too far ahead
+      ],
+    });
+    final now = DateTime.utc(2026, 12, 28, 14, 55);
+
+    test('the first trip per line end not live yet, including one that has only just left', () {
+      final live = Train(
+        units: [320],
+        model: 'M300',
+        route: 'M1',
+        direction: '1',
+        headsign: 'Vuosaari',
+        start: '16:55',
+        lat: stationCoords['Kivenlahti']!.$1,
+        lon: stationCoords['Kivenlahti']!.$2,
+      );
+      final next = nextDepartures([live], timetable, now: now);
+      expect(next.keys.toSet(), {'Vuosaari', 'Kivenlahti'});
+      expect(next['Vuosaari']!.single.start, '16:54'); // just left, its train not reporting it yet
+      expect(next['Kivenlahti']!.single.start, '16:59'); // 16:55 is live
+      // Once the 16:54 train reports its trip, the next one shows.
+      final left = Train(
+        units: [151],
+        model: 'M100',
+        route: 'M1',
+        direction: '2',
+        headsign: 'Kivenlahti',
+        start: '16:54',
+      );
+      expect(nextDepartures([live, left], timetable, now: now)['Vuosaari']!.single.start, '16:58');
+      expect(nextDepartures([], null, now: now), isEmpty);
+    });
+
+    testWidgets('shows as a "?" chip in the outgoing lane at the line end', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LineView(
+              snapshot: Snapshot(DateTime.now(), const []),
+              api: Api(),
+              stream: const Stream.empty(),
+              timetable: DayTimetable('today', [
+                ScheduledTrip(
+                  route: 'M1',
+                  direction: '1',
+                  headsign: 'Vuosaari',
+                  start: '16:59',
+                  departs: DateTime.now().add(const Duration(minutes: 3)),
+                  stops: const [('Kivenlahti', 0), ('Vuosaari', 2580)],
+                ),
+              ]),
+            ),
+          ),
+        ),
+      );
+      final chip = find.byKey(const ValueKey('departure-M1|1|16:59'));
+      expect(chip, findsOneWidget);
+      expect(find.descendant(of: chip, matching: find.text('?')), findsOneWidget);
+      expect(find.descendant(of: chip, matching: find.text(S.departsIn(180))), findsOneWidget);
+      // In the Kivenlahti row.
+      expect(find.ancestor(of: chip, matching: find.byType(StationRow)), findsOneWidget);
+      final row = tester.widget<StationRow>(find.ancestor(of: chip, matching: find.byType(StationRow)));
+      expect(row.name, 'Kivenlahti');
+    });
+  });
+
   test('arrival at a station: live first segment plus timetable run times, only if ahead', () {
     final now = DateTime.utc(2026, 12, 20, 15, 8); // = last_seen, so no countdown yet
     int seg(String a, String b) => segmentSeconds['$a|$b']!;

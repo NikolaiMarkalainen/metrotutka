@@ -71,6 +71,9 @@ abstract final class S {
   static const arrivalsHint =
       'Liikkeellä olevien junien aika on arvio niiden sijainnista. Aikataulu = juna ei vielä liikenteessä, aika HSL:n aikataulusta.';
   static const scheduled = 'Aikataulu';
+  static const departsNow = 'lähtee nyt';
+  static String departsIn(int seconds) => seconds < 5 ? departsNow : 'lähtö ${eta(seconds)}';
+  static const unknownDeparture = 'Seuraava lähtö aikataulun mukaan. Juna ja sen malli selviävät, kun se lähtee.';
 
   /// App version (build) and backend commit, numbers only.
   static String versionInfo(String app, String? backend) => '$app · ${backend ?? '?'}';

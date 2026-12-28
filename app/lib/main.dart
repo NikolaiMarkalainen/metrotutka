@@ -1095,7 +1095,8 @@ class LineView extends StatefulWidget {
     this.timetable,
   });
 
-  /// Today's timetable, for the station arrivals opened by tapping a station.
+  /// Today's timetable: for the station arrivals opened by tapping a station,
+  /// and the next departure from each line end.
   final DayTimetable? timetable;
   final Snapshot snapshot;
   final Api api;
@@ -1179,6 +1180,9 @@ class _LineViewState extends State<LineView> {
 
     final byStation = <String, List<Train>>{};
     final byGap = <String, List<Train>>{};
+    // The next departure from each line end, from the timetable, until a live
+    // train takes that trip. Lane filters apply as to live trains.
+    final departures = nextDepartures(widget.snapshot.trains, widget.timetable, now: DateTime.now());
     final unknown = <Train>[];
     for (final t in matches) {
       final p = t.position;
@@ -1201,6 +1205,10 @@ class _LineViewState extends State<LineView> {
       name: name,
       isNearest: name == nearest,
       trains: byStation[name] ?? const [],
+      departures: [
+        for (final d in departures[name] ?? const <ScheduledTrip>[])
+          if ((d.westbound ? westTo : eastTo) case final to when to == null || to == d.headsign) d,
+      ],
       first: first,
       last: last,
       onTap: (t) => openDetail(context, t, api, stream),
@@ -1310,7 +1318,11 @@ class StationRow extends StatelessWidget {
     this.chipKey,
     this.isNearest = false,
     this.onStationTap,
+    this.departures = const [],
   });
+
+  /// Timetable trips leaving from this station that no live train reports yet.
+  final List<ScheduledTrip> departures;
 
   /// Tapping the station's name or dot: shows the trains arriving there.
   final VoidCallback? onStationTap;
@@ -1383,7 +1395,7 @@ class StationRow extends StatelessWidget {
                 ),
               ),
             ),
-            ...Lanes.of(trains, onTap, chipKey),
+            ...Lanes.of(trains, onTap, chipKey: chipKey, departures: departures),
           ],
         ),
       ),
@@ -1405,7 +1417,12 @@ const laneOrder = [false, true];
 
 /// Splits trains into an eastbound and a westbound column.
 abstract final class Lanes {
-  static List<Widget> of(List<Train> trains, void Function(Train) onTap, [Key? Function(Train)? chipKey]) => [
+  static List<Widget> of(
+    List<Train> trains,
+    void Function(Train) onTap, {
+    Key? Function(Train)? chipKey,
+    List<ScheduledTrip> departures = const [],
+  }) => [
     for (final west in laneOrder)
       Expanded(
         child: LaneCell(
@@ -1416,6 +1433,7 @@ abstract final class Lanes {
             children: [
               for (final t in trains.where((t) => t.westbound == west))
                 TrainChip(key: chipKey?.call(t), train: t, onTap: () => onTap(t)),
+              for (final d in departures.where((d) => d.westbound == west)) DepartureChip(trip: d),
             ],
           ),
         ),
@@ -1571,7 +1589,84 @@ class GapRow extends StatelessWidget {
               child: Center(child: Container(width: 4, color: metroOrange)),
             ),
             const SizedBox(width: stationNameWidth),
-            ...Lanes.of(trains, onTap, chipKey),
+            ...Lanes.of(trains, onTap, chipKey: chipKey),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The next departure from a line end, from the timetable, before any live
+/// train has taken the trip: a "?" pill (the train and its model are not known
+/// yet), the line, the time to departure and the destination.
+class DepartureChip extends StatelessWidget {
+  const DepartureChip({super.key, required this.trip});
+  final ScheduledTrip trip;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final secs = trip.departs.difference(DateTime.now()).inSeconds;
+    const small = TextStyle(fontSize: 11, fontWeight: FontWeight.w600);
+    return Tooltip(
+      message: S.unknownDeparture,
+      child: Container(
+        key: ValueKey('departure-${trip.key}'),
+        padding: const EdgeInsets.fromLTRB(3, 3, 6, 3),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: scheme.outline),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(color: scheme.outline),
+                  ),
+                  child: Text('?', style: small.copyWith(color: scheme.onSurfaceVariant)),
+                ),
+                const SizedBox(width: 4),
+                Text(trip.route, style: small),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      S.departsIn(secs < 0 ? 0 : secs),
+                      style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 1, top: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DirectionIcon(west: trip.westbound, size: 14),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      stationLabel(trip.headsign),
+                      style: small.copyWith(color: scheme.onSurfaceVariant),
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),

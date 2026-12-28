@@ -233,6 +233,40 @@ class Arrival {
 /// Key of a live train's trip, comparable with [ScheduledTrip.key].
 String tripKey(Train t) => '${t.route}|${t.direction}|${t.start}';
 
+/// The next departure from each station where trips start (the line ends,
+/// and any station a trip begins at), for trips no live train reports yet.
+/// At a line end the arriving train keeps its old trip, or goes quiet, until
+/// it leaves, so the next departure is known only from the timetable until
+/// then (live samples of 2026-12-20). One trip per station, line and
+/// direction: the first that departs within [ahead], or departed less than
+/// [grace] ago and is not live yet. Keyed by the first station.
+Map<String, List<ScheduledTrip>> nextDepartures(
+  List<Train> trains,
+  DayTimetable? timetable, {
+  required DateTime now,
+  Duration ahead = const Duration(minutes: 20),
+  Duration grace = const Duration(minutes: 1),
+}) {
+  if (timetable == null) return const {};
+  final live = {for (final t in trains) tripKey(t)};
+  final next = <String, ScheduledTrip>{};
+  for (final trip in timetable.trips) {
+    if (trip.stops.isEmpty || live.contains(trip.key)) continue;
+    if (trip.departs.isBefore(now.subtract(grace)) || trip.departs.isAfter(now.add(ahead))) continue;
+    final k = '${trip.stops.first.$1}|${trip.route}|${trip.direction}';
+    final had = next[k];
+    if (had == null || trip.departs.isBefore(had.departs)) next[k] = trip;
+  }
+  final out = <String, List<ScheduledTrip>>{};
+  for (final trip in next.values) {
+    out.putIfAbsent(trip.stops.first.$1, () => []).add(trip);
+  }
+  for (final l in out.values) {
+    l.sort((a, b) => a.departs.compareTo(b.departs));
+  }
+  return out;
+}
+
 /// Every train on its way to [station], soonest first: live trains with their
 /// estimate, then, from [timetable], trips that no live train covers yet,
 /// with their scheduled time, until the end of the day.
