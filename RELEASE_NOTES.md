@@ -7,11 +7,9 @@ release. If this file is not changed for a release, the notes list the commit
 subjects instead.
 
 ## Suomeksi
-- Linja-näkymän uusi ulkoasu: rata kulkee keskellä ja asemien nimet ovat sen päällä. Itään menevät junat ovat radan vasemmalla ja länteen menevät sen oikealla puolella.
-- Itäkeskuksen jälkeen haarat näkyvät rinnakkain, Mellunmäki vasemmalla ja Vuosaari oikealla, joten molemmat näkee yhdellä silmäyksellä.
-- Haaroilla junien merkit ovat pienempiä, ja niissä näkyy yleensä aika seuraavalle asemalle määränpään sijasta. Junaa napauttamalla näet kaikki tiedot kuten ennenkin.
+- Seuraavat junat -palkki on nyt samassa linjassa radan kanssa: itään menevä juna vasemmalla ja länteen menevä oikealla.
+- "Kaikki saapuvat" -teksti on poistettu palkista. Kaikki saapuvat junat avautuvat edelleen palkkia napauttamalla.
 
 ## In English
-- New look for the Linja view: the line runs down the middle with the station names on it. Eastbound trains are on its left and westbound trains on its right.
-- After Itäkeskus the two branches are side by side, Mellunmäki on the left and Vuosaari on the right, so you can see both at a glance.
-- Train labels on the branches are smaller and usually show the time to the next station instead of the destination. Tap a train for its full details, as before.
+- The next trains bar now lines up with the line below it: the eastbound train on the left and the westbound train on the right.
+- The "Kaikki saapuvat" label is gone from the bar. Tapping the bar still opens all arriving trains.

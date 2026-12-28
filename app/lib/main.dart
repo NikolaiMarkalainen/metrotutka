@@ -647,30 +647,23 @@ class NextTrainsBar extends StatelessWidget {
               ),
             ),
           ),
-          // Same columns as the lane header below: the corner over the station
-          // names says the bar opens all arrivals, then eastbound and westbound.
+          // Same columns as the lanes below: eastbound on the left, westbound on
+          // the right. Tapping anywhere on it opens all arrivals.
           if (open)
             Material(
-              child: InkWell(
-                onTap: onTap,
-                child: IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(
-                        width: nextTrainsLabelWidth,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: Row(
-                            children: [
-                              Expanded(child: Text(S.allArrivals, style: text.labelMedium)),
-                              Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
-                            ],
-                          ),
-                        ),
-                      ),
-                      for (final west in laneOrder) side(west),
-                    ],
+              child: Tooltip(
+                message: S.allArrivals,
+                child: InkWell(
+                  onTap: onTap,
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        side(laneOrder.first),
+                        const SizedBox(width: lineCentreWidth),
+                        side(laneOrder.last),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1542,9 +1535,6 @@ const compactNameHeight = 32.0;
 /// All rows keep it whether or not a train is in them, so the line does not
 /// jump as trains move. A row grows only for two trains of one direction.
 const lineRowHeight = 60.0;
-
-/// The label column of the next-trains strip.
-const nextTrainsLabelWidth = 120.0;
 
 /// The direction lanes from left to right: eastbound first, then westbound.
 /// Every two-column view (line, next trains, arrivals) uses this order.

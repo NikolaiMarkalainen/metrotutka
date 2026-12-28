@@ -382,6 +382,38 @@ void main() {
     expect(chip(true).left, greaterThan(name.right));
   });
 
+  testWidgets('the next-trains strip lines up with the lanes below it', (tester) async {
+    final snapshot = Snapshot(DateTime.now(), const []);
+    var taps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              NextTrainsBar(snapshot: snapshot, station: 'Kulosaari', onTap: () => taps++),
+              StationRow(name: 'Kulosaari', trains: const [], onTap: (_) {}),
+            ],
+          ),
+        ),
+      ),
+    );
+    for (final west in laneOrder) {
+      Rect lane(Type parent) => tester.getRect(
+        find.descendant(
+          of: find.byType(parent),
+          matching: find.byWidgetPredicate((w) => w is LaneCell && w.west == west),
+        ),
+      );
+      final strip = lane(NextTrainsBar), row = lane(StationRow);
+      expect((strip.left, strip.right), (row.left, row.right));
+    }
+    // No label over the line, but a tap there still opens all arrivals.
+    expect(find.text(S.allArrivals), findsNothing);
+    final bar = tester.getRect(find.byType(NextTrainsBar));
+    await tester.tapAt(Offset(bar.center.dx, tester.getCenter(find.byType(LaneCell).first).dy));
+    expect(taps, 1);
+  });
+
   testWidgets('the lane header and hint can be hidden in the line view', (tester) async {
     Widget view() => MaterialApp(
       home: Scaffold(
