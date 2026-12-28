@@ -16,6 +16,7 @@ class Train {
     this.lastSeen,
     this.delay,
     this.heldSecs,
+    this.from,
   });
 
   final List<int> units;
@@ -40,6 +41,10 @@ class Train {
   /// stands at a station. Null from a backend that does not send it.
   final int? heldSecs;
 
+  /// First station of the trip, from the timetable. Null when the trip is not
+  /// in it, or from a backend that does not send it.
+  final String? from;
+
   factory Train.fromJson(Map<String, dynamic> j) => Train(
     units: (j['units'] as List).cast<int>(),
     model: j['model'] as String,
@@ -54,6 +59,7 @@ class Train {
     lastSeen: DateTime.tryParse(j['last_seen'] as String? ?? ''),
     delay: j['delay'] as int?,
     heldSecs: j['held_secs'] as int?,
+    from: j['from'] as String?,
   );
 
   /// Stable identity across snapshots: the unit numbers.
@@ -67,6 +73,8 @@ class Train {
     lat: lat,
     lon: lon,
     eastbound: !westbound,
+    from: from,
+    to: headsign,
     heldSecs: heldSecs,
   );
 
@@ -88,7 +96,7 @@ class Train {
     final p = position;
     if (p == null) return null;
     if (p.atStation == station) return 0;
-    final order = routeStations(route);
+    final order = routeStations(route, from: from, to: headsign);
     final stations = westbound ? order.reversed.toList() : order;
     final next = stations.indexOf(p.nextStation);
     final target = stations.indexOf(station);

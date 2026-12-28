@@ -56,13 +56,25 @@ String gapKeyFor(String a, String b) {
   return order.indexOf(a) < order.indexOf(b) ? '$a|$b' : '$b|$a';
 }
 
-/// Stations of a route in eastbound order.
-/// M1: Kivenlahti – Vuosaari. M2: Tapiola – Mellunmäki.
-List<String> routeStations(String route) => route == 'M2'
-    ? [...trunkStations.sublist(trunkStations.indexOf('Tapiola')), ...mellunmakiBranch]
-    : [...trunkStations, ...vuosaariBranch];
+/// Stations of a train's line in eastbound order, for a trip from [from] to [to].
+///
+/// Usually M1 is Kivenlahti – Vuosaari and M2 Tapiola – Mellunmäki, but some
+/// trips differ (late in the evening M1 runs from Mellunmäki and M2 from
+/// Kivenlahti), so the ends of the trip decide and the line number only fills
+/// in what they leave open.
+List<String> routeStations(String route, {String? from, String? to}) {
+  bool endsIn(List<String> part) => part.contains(from) || part.contains(to);
+  final tapiola = trunkStations.indexOf('Tapiola');
+  final toMellunmaki = endsIn(mellunmakiBranch) || (route == 'M2' && !endsIn(vuosaariBranch));
+  final fromTapiola = route == 'M2' && !endsIn(trunkStations.sublist(0, tapiola));
+  return [
+    ...fromTapiola ? trunkStations.sublist(tapiola) : trunkStations,
+    ...toMellunmaki ? mellunmakiBranch : vuosaariBranch,
+  ];
+}
 
 /// Locate a train on its route. Returns null if the route or coordinates are unknown.
+/// [from] and [to] are the ends of its trip, see [routeStations].
 ///
 /// [heldSecs] is how long the reported position has not changed. With it, a
 /// train is at a station only while it stands there (or is right at the
@@ -74,10 +86,12 @@ TrackPosition? locate({
   required double? lat,
   required double? lon,
   required bool eastbound,
+  String? from,
+  String? to,
   int? heldSecs,
 }) {
   if (lat == null || lon == null) return null;
-  final stations = routeStations(route);
+  final stations = routeStations(route, from: from, to: to);
 
   // Local flat projection in metres around the train; fine at metro scale.
   final cosLat = math.cos(lat * math.pi / 180);

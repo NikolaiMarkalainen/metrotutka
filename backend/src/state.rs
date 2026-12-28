@@ -111,6 +111,10 @@ pub struct Train {
     pub route: String,
     pub direction: String,
     pub headsign: String,
+    /// First station of the trip, from the timetable. The line number does not
+    /// tell it: some M1 trips start at Mellunmäki. None when the trip is not in
+    /// the timetable.
+    pub from: Option<String>,
     pub start: String,
     /// Shift number (vuoronumero): the HFP `line` field.
     pub shift: Option<u32>,
@@ -364,6 +368,9 @@ impl AppState {
                 let key = trip_key(lead);
                 Train {
                     delay: Self::current_delay(&schedule, &key, progress.get(&key), utc_now),
+                    from: schedule
+                        .trip(&key.0, &key.1, &key.2, &key.3)
+                        .and_then(|t| t.stops.first().map(|(station, _)| station.clone())),
                     model: model_for(units[0]),
                     shift,
                     units,
@@ -461,6 +468,28 @@ mod tests {
         let snap = state.snapshot_at(t0 + Duration::from_secs(5), morning()).await;
         let shift = |veh| snap.trains.iter().find(|t| t.units == [veh]).unwrap().shift;
         assert_eq!((shift(301), shift(302)), (None, Some(8)));
+    }
+
+    /// Seen live on 2026-12-28: late in the evening M1 trains leave from Mellunmäki.
+    #[tokio::test]
+    async fn a_train_carries_the_first_station_of_its_trip() {
+        let schedule = Schedule::load().unwrap();
+        let day = schedule.day("2026-12-21");
+        let trip = day
+            .trips
+            .iter()
+            .find(|t| t.route == "M1" && t.direction == "2" && day.patterns[t.pattern][0].0 == "Mellunmäki")
+            .expect("an M1 trip from Mellunmäki");
+        let state = AppState::new(schedule);
+        let t0 = Instant::now();
+        let mut u = unit(181, &trip.start, Some(8), 60.2389, 25.1102);
+        (u.route, u.route_id, u.dir, u.headsign) = ("M1".into(), "31M1".into(), "2".into(), "Kivenlahti".into());
+        state.apply_at(u, t0).await;
+        // Not in the timetable: unknown.
+        state.apply_at(unit(302, "03:33", Some(9), 60.2100, 25.0800), t0).await;
+        let snap = state.snapshot_at(t0, trip.departs.parse().unwrap()).await;
+        let from = |veh| snap.trains.iter().find(|t| t.units == [veh]).unwrap().from.clone();
+        assert_eq!((from(181), from(302)), (Some("Mellunmäki".into()), None));
     }
 
     #[tokio::test]

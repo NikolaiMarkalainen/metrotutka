@@ -831,6 +831,50 @@ void main() {
     expect(train(route: 'M2', headsign: 'Mellunmäki', at: mid('Itäkeskus', 'Myllypuro')).position!.to, 'Myllypuro');
   });
 
+  test('the ends of the trip decide the branch, not the line number', () {
+    Train trip(String route, String from, String to, (double, double) at) => Train(
+      units: [181],
+      model: 'M100',
+      route: route,
+      direction: to == 'Kivenlahti' || to == 'Tapiola' ? '2' : '1',
+      headsign: to,
+      start: '21:29',
+      from: from,
+      lat: at.$1,
+      lon: at.$2,
+      heldSecs: 20,
+    );
+    final now = DateTime.now();
+    // M1 from Mellunmäki, as late in the evening of 2026-12-28.
+    final m1 = trip('M1', 'Mellunmäki', 'Kivenlahti', stationCoords['Mellunmäki']!);
+    expect((m1.position!.atStation, m1.position!.to), ('Mellunmäki', 'Kontula'));
+    expect(m1.secondsTo('Itäkeskus', now), 123 + 120 + 158);
+    expect(m1.secondsTo('Puotila', now), isNull);
+    final m1Way = trip('M1', 'Mellunmäki', 'Kivenlahti', mid('Kontula', 'Myllypuro')).position!;
+    expect((m1Way.from, m1Way.to), ('Kontula', 'Myllypuro'));
+    // M2 from Kivenlahti.
+    final m2 = trip('M2', 'Kivenlahti', 'Mellunmäki', mid('Soukka', 'Kaitaa')).position!;
+    expect((m2.from, m2.to), ('Soukka', 'Kaitaa'));
+    // Ordinary trips are as before.
+    expect(trip('M1', 'Vuosaari', 'Kivenlahti', stationCoords['Rastila']!).position!.atStation, 'Rastila');
+    final end = trip('M2', 'Mellunmäki', 'Tapiola', stationCoords['Tapiola']!).position!;
+    expect((end.atStation, end.to), ('Tapiola', null));
+    // From the depot at Itäkeskus the destination decides.
+    expect(trip('M1', 'Itäkeskus', 'Vuosaari', stationCoords['Puotila']!).position!.atStation, 'Puotila');
+    expect(
+      Train.fromJson({
+        'units': [181],
+        'model': 'M100',
+        'route': 'M1',
+        'direction': '2',
+        'headsign': 'Kivenlahti',
+        'start': '21:29',
+        'from': 'Mellunmäki',
+      }).from,
+      'Mellunmäki',
+    );
+  });
+
   test('missing coordinates give no position', () {
     final t = Train.fromJson({
       'units': [302],

@@ -122,16 +122,19 @@ Examples from the sample: `117+119` (line 9), `201+217` (line 16), `127+173` (li
 ### 2. HSL GTFS static timetable
 
 - File: `hsl.zip` from HSL. The user's copy is in `~/Downloads/hsl.zip`, feed version 2026-12-19, valid 2026-12-18 to 2027-02-15.
-- Metro routes: `31M1` (Kivenlahti – Vuosaari) and `31M2` (Tapiola – Mellunmäki).
+- Metro routes: `31M1` (mostly Kivenlahti – Vuosaari) and `31M2` (mostly Tapiola – Mellunmäki).
 
-### Which line goes where (verified 2026-12-20)
+### Which line goes where (verified 2026-12-20, corrected 2026-12-28)
+
+The usual pattern:
 
 | Line | Westbound terminus | Eastbound terminus | Shared trunk |
 |---|---|---|---|
 | **M1** | Kivenlahti | Vuosaari (via Puotila, Rastila) | Tapiola – Itäkeskus |
 | **M2** | Tapiola | Mellunmäki (via Myllypuro, Kontula) | Tapiola – Itäkeskus |
 
-- Only M1 runs west of Tapiola (Urheilupuisto – Kivenlahti).
+- **The line number does not decide the branch.** Some trips differ: in the timetable of Monday 2026-12-28, 10 M1 trips ran Mellunmäki – Kivenlahti (one at 04:57, then every departure from Mellunmäki from 21:17 on), and 7 M2 trips ran Kivenlahti – Mellunmäki. The M1 trips were seen live that evening. A few morning trips start at Itäkeskus.
+- The destination does not tell a westbound train's branch, so the backend sends each trip's first station from the timetable (`from`). Position alone cannot tell the branches apart within about 700 m of Itäkeskus, because the track to Myllypuro curves.
 - The lines split east of Itäkeskus.
 - GTFS: every one of the 15,733 metro trips has exactly these headsigns (M1: Vuosaari / Kivenlahti, M2: Mellunmäki / Tapiola), with no short-turns in the timetable.
 - Live feed: the 8-minute sample showed the same four combinations and nothing else.
@@ -200,6 +203,7 @@ App Attest cannot be used. Instead:
       "route": "M1",
       "direction": "1",
       "headsign": "Vuosaari",
+      "from": "Kivenlahti",
       "start": "16:42",
       "shift": 9,
       "lat": 60.1745,
@@ -212,7 +216,7 @@ App Attest cannot be used. Instead:
 }
 ```
 
-`shift` is the HFP `line` value. It is `null` until the train has reported it.
+`shift` is the HFP `line` value. It is `null` until the train has reported it. `from` is the first station of the trip, from the timetable; `null` when the trip is not in it.
 
 The snapshot carries no next-stop field. The app works out the station itself (see below).
 
@@ -227,7 +231,7 @@ The snapshot carries no next-stop field. The app works out the station itself (s
 | Delays and notices | Worked out by the backend (`delay` per train, `alerts` in the snapshot); links open with `url_launcher` |
 | Theme | Light, dark or follow the system. A button in the app bar cycles through them, and the choice is saved with `shared_preferences` |
 
-**Station from position** (`app/lib/position.dart`): the train's coordinates are projected onto its route's station sequence (M1: Kivenlahti – Vuosaari, M2: Tapiola – Mellunmäki).
+**Station from position** (`app/lib/position.dart`): the train's coordinates are projected onto its trip's station sequence. The ends of the trip (`from` and the destination) pick the branch; the line number (M1: Kivenlahti – Vuosaari, M2: Tapiola – Mellunmäki) only fills in what they leave open.
 
 - If the train is within 250 m of a station centre, it is **at** that station. In the live sample, stopped trains were within 130 m for 90% of messages and 223 m at worst.
 - Otherwise it is **between** the two adjacent stations, and its direction decides which one is next.
