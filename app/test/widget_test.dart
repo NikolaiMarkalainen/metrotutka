@@ -277,6 +277,41 @@ void main() {
     expect(S.versionInfo('1.0.0 (30)', 'da02789'), '1.0.0 (30) · da02789');
   });
 
+  testWidgets('line rows keep their height whether or not a train is in them', (tester) async {
+    final t = Train(
+      units: [301],
+      model: 'M300',
+      route: 'M1',
+      direction: '1',
+      headsign: 'Vuosaari',
+      start: '10:00',
+      shift: 12,
+    );
+    Future<double> height(Widget row) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ListView(children: [row])),
+        ),
+      );
+      return tester.getSize(find.byWidget(row)).height;
+    }
+
+    expect(await height(StationRow(name: 'Kamppi', trains: const [], onTap: (_) {})), lineRowHeight);
+    expect(await height(StationRow(name: 'Kamppi', trains: [t], onTap: (_) {})), lineRowHeight);
+    expect(await height(GapRow(trains: const [], onTap: (_) {})), lineRowHeight);
+    expect(await height(GapRow(trains: [t], onTap: (_) {})), lineRowHeight);
+    // Every gap has a row, empty or not.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LineView(snapshot: Snapshot(DateTime.now(), const []), api: Api(), stream: const Stream.empty()),
+        ),
+      ),
+    );
+    final stations = trunkStations.length + vuosaariBranch.length + mellunmakiBranch.length;
+    expect(find.byType(GapRow, skipOffstage: false), findsNWidgets(stations - 1));
+  });
+
   testWidgets('the lane header and hint can be hidden in the line view', (tester) async {
     Widget view() => MaterialApp(
       home: Scaffold(
@@ -633,6 +668,51 @@ void main() {
     });
     expect(t.position, isNull);
     expect(t.shortLabel, '?');
+  });
+
+  test('replaying the live sample: at a station only while standing there or at the platform', () {
+    // Replays each unit's messages and works out how long its position has been
+    // held, as the backend does, then checks every message.
+    final f = File('../data/samples/hfp_metro_2026-12-20_1652-1700.txt');
+    final last = <int, (double, double, DateTime)>{};
+    var standing = 0, standingAt = 0, running = 0, runningAt = 0, approaching = 0;
+    for (final l in f.readAsLinesSync()) {
+      final i = l.indexOf(' | ');
+      if (i < 0) continue;
+      final vp = (jsonDecode(l.substring(i + 3)) as Map<String, dynamic>)['VP'] as Map<String, dynamic>;
+      if (vp['lat'] == null) continue;
+      final veh = vp['veh'] as int;
+      final lat = (vp['lat'] as num).toDouble(), lon = (vp['long'] as num).toDouble();
+      final tst = DateTime.parse(vp['tst'] as String);
+      final prev = last[veh];
+      final held = prev != null && metersBetween(prev.$1, prev.$2, lat, lon) < 1 ? prev : (lat, lon, tst);
+      last[veh] = held;
+      final heldSecs = tst.difference(held.$3).inSeconds;
+      final headsign = l.split('/')[11];
+      final p = locate(
+        route: vp['desi'] as String,
+        lat: lat,
+        lon: lon,
+        eastbound: headsign == 'Vuosaari' || headsign == 'Mellunmäki',
+        heldSecs: heldSecs,
+      )!;
+      final nearest = nearestStation(lat, lon).meters;
+      if (heldSecs >= standingSeconds && nearest <= 200) {
+        standing++;
+        if (p.atStation != null) standingAt++;
+      } else if (heldSecs < 3 && nearest > platformMeters + 20) {
+        running++;
+        if (p.atStation != null) runningAt++;
+        if (nearest <= atStationMeters) approaching++;
+      }
+    }
+    // A train standing near a station is at it.
+    expect(standing, greaterThan(1000));
+    expect(standingAt / standing, greaterThan(0.98));
+    // A running train clear of the platform is between stations, including the
+    // ones within 250 m that the old rule showed as already at the station.
+    expect(approaching, greaterThan(100));
+    expect(runningAt / running, lessThan(0.02));
   });
 
   test('stopped trains in the recorded live sample locate at a station', () {

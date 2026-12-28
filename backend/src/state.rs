@@ -39,6 +39,8 @@ impl Progress {
 const STALE_AFTER: Duration = Duration::from_secs(120);
 /// A unit counts as standing still while it stays within this distance.
 const STILL_RADIUS_M: f64 = 50.0;
+/// A reported position that moves less than this counts as unchanged (held).
+const HELD_RADIUS_M: f64 = 1.0;
 /// A train that has stood still this long and is not in service (no shift, or
 /// its trip is not running now by the timetable) is a ghost: units keep
 /// sending their last trip after service ends, so they are never dropped as stale.
@@ -63,6 +65,9 @@ struct VehicleState {
     /// Where the unit has been standing since `still_since` (it moved less than STILL_RADIUS_M).
     still_at: Option<(f64, f64)>,
     still_since: Instant,
+    /// When the reported position last changed. The feed repeats a position for
+    /// 2–7 s while a train runs, and freezes it for the whole of a station stop.
+    held_since: Instant,
 }
 
 /// Units shown as one train, with the unit whose trip the train is shown on.
@@ -116,6 +121,10 @@ pub struct Train {
     pub last_seen: Option<String>,
     /// Seconds behind the timetable (negative = early). None when the trip is not in the timetable.
     pub delay: Option<i64>,
+    /// Seconds the reported position has not changed. Over about 8 s means the
+    /// train is standing (at a station); a running train's position changes
+    /// every 2–7 s (live sample of 2026-12-28).
+    pub held_secs: u64,
 }
 
 #[derive(Serialize)]
@@ -238,7 +247,15 @@ impl AppState {
             (None, Some(s)) => (s.still_at, s.still_since),
             (p, None) => (p, now),
         };
-        v.insert(u.veh, VehicleState { update: u, shift, shift_seen, seen: now, still_at, still_since });
+        let moved = match (u.lat.zip(u.lon), prev.and_then(|s| s.update.lat.zip(s.update.lon))) {
+            (Some(p), Some(q)) => meters(p.0, p.1, q.0, q.1) >= HELD_RADIUS_M,
+            _ => true,
+        };
+        let held_since = match prev {
+            Some(s) if !moved => s.held_since,
+            _ => now,
+        };
+        v.insert(u.veh, VehicleState { update: u, shift, shift_seen, seen: now, still_at, still_since, held_since });
     }
 
     /// How many seconds `now` lies outside the time the trip runs by the
@@ -340,7 +357,9 @@ impl AppState {
                 g.members.sort_by_key(|s| s.update.veh);
                 let units: Vec<u32> = g.members.iter().map(|s| s.update.veh).collect();
                 let shift = g.shift().map(|(n, _)| n).filter(|n| owner.get(n).is_some_and(|o| o.0 == i));
-                let newest = &g.newest().update;
+                let newest_unit = g.newest();
+                let held_secs = now.duration_since(newest_unit.held_since).as_secs();
+                let newest = &newest_unit.update;
                 let lead = &g.lead.update;
                 let key = trip_key(lead);
                 Train {
@@ -357,6 +376,7 @@ impl AppState {
                     speed: newest.speed,
                     heading: newest.heading,
                     last_seen: newest.tst.clone(),
+                    held_secs,
                 }
             })
             .collect();
@@ -465,5 +485,26 @@ mod tests {
         let state = AppState::new(Schedule::load().unwrap());
         state.apply_at(unit(150, "05:15", None, 60.2050, 25.1440), t0).await;
         assert_eq!(state.snapshot_at(t0 + Duration::from_secs(60), morning()).await.trains.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn held_secs_counts_how_long_the_position_has_not_changed() {
+        let state = AppState::new(Schedule::load().unwrap());
+        let t0 = Instant::now();
+        let at = |s| t0 + Duration::from_secs(s);
+        // Running: a new position every few seconds, repeated in between.
+        state.apply_at(unit(302, "10:22", Some(8), 60.2100, 25.0800), at(0)).await;
+        state.apply_at(unit(302, "10:22", Some(8), 60.2100, 25.0800), at(2)).await;
+        assert_eq!(state.snapshot_at(at(2), morning()).await.trains[0].held_secs, 2);
+        state.apply_at(unit(302, "10:22", Some(8), 60.2104, 25.0805), at(3)).await;
+        assert_eq!(state.snapshot_at(at(3), morning()).await.trains[0].held_secs, 0);
+        // Stopped at a station: the position is frozen.
+        for s in 4..=30 {
+            state.apply_at(unit(302, "10:22", Some(8), 60.2104, 25.0805), at(s)).await;
+        }
+        assert_eq!(state.snapshot_at(at(30), morning()).await.trains[0].held_secs, 27);
+        // Leaves: counting starts again.
+        state.apply_at(unit(302, "10:22", Some(8), 60.2108, 25.0810), at(31)).await;
+        assert_eq!(state.snapshot_at(at(31), morning()).await.trains[0].held_secs, 0);
     }
 }

@@ -15,6 +15,7 @@ class Train {
     this.speed,
     this.lastSeen,
     this.delay,
+    this.heldSecs,
   });
 
   final List<int> units;
@@ -35,6 +36,10 @@ class Train {
   /// Null when the trip is not in the timetable.
   final int? delay;
 
+  /// Seconds the reported position has not changed: long while the train
+  /// stands at a station. Null from a backend that does not send it.
+  final int? heldSecs;
+
   factory Train.fromJson(Map<String, dynamic> j) => Train(
     units: (j['units'] as List).cast<int>(),
     model: j['model'] as String,
@@ -48,6 +53,7 @@ class Train {
     speed: (j['speed'] as num?)?.toDouble(),
     lastSeen: DateTime.tryParse(j['last_seen'] as String? ?? ''),
     delay: j['delay'] as int?,
+    heldSecs: j['held_secs'] as int?,
   );
 
   /// Stable identity across snapshots: the unit numbers.
@@ -56,7 +62,13 @@ class Train {
   String get unitsLabel => units.join(' + ');
 
   /// Station, or gap between stations, worked out from the coordinates.
-  late final TrackPosition? position = locate(route: route, lat: lat, lon: lon, eastbound: !westbound);
+  late final TrackPosition? position = locate(
+    route: route,
+    lat: lat,
+    lon: lon,
+    eastbound: !westbound,
+    heldSecs: heldSecs,
+  );
 
   /// Estimated whole seconds to the next station at [now], counting down from
   /// the moment of the last position report. Null when unknown or at the end of the line.

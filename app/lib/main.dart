@@ -1218,11 +1218,15 @@ class _LineViewState extends State<LineView> {
     );
 
     // Trains between two adjacent stations, drawn on the line between their rows.
-    List<Widget> gap(String a, String b) {
-      final trains = byGap[gapKeyFor(a, b)];
-      if (trains == null) return const [];
-      return [GapRow(trains: trains, onTap: (t) => openDetail(context, t, api, stream), chipKey: chipKey)];
-    }
+    // Every gap has its row even when empty, so a train moving from a station
+    // into a gap (or back) does not shift the rows below it.
+    List<Widget> gap(String a, String b) => [
+      GapRow(
+        trains: byGap[gapKeyFor(a, b)] ?? const [],
+        onTap: (t) => openDetail(context, t, api, stream),
+        chipKey: chipKey,
+      ),
+    ];
 
     // The lane header stays pinned at the top; everything below it scrolls.
     return Column(
@@ -1322,69 +1326,77 @@ class StationRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          InkWell(
-            onTap: onStationTap,
-            child: Tooltip(
-              message: S.stationArrivals(name),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    width: railWidth,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Positioned(
-                          top: first ? 20 : 0,
-                          bottom: last ? 20 : 0,
-                          child: Container(width: 4, color: metroOrange),
-                        ),
-                        if (isNearest)
-                          Icon(Icons.person_pin_circle, size: 26, color: Theme.of(context).colorScheme.primary)
-                        else
-                          Container(
-                            width: 12,
-                            height: 12,
-                            decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.surface,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: metroOrange, width: 3),
-                            ),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: lineRowHeight),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: onStationTap,
+              child: Tooltip(
+                message: S.stationArrivals(name),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: railWidth,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Positioned(
+                            top: first ? 20 : 0,
+                            bottom: last ? 20 : 0,
+                            child: Container(width: 4, color: metroOrange),
                           ),
-                      ],
+                          if (isNearest)
+                            Icon(Icons.person_pin_circle, size: 26, color: Theme.of(context).colorScheme.primary)
+                          else
+                            Container(
+                              width: 12,
+                              height: 12,
+                              decoration: BoxDecoration(
+                                color: Theme.of(context).colorScheme.surface,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: metroOrange, width: 3),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  SizedBox(
-                    width: stationNameWidth,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          stationLabel(name),
-                          style: isNearest
-                              ? TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)
-                              : null,
+                    SizedBox(
+                      width: stationNameWidth,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            stationLabel(name),
+                            style: isNearest
+                                ? TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary)
+                                : null,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          ...Lanes.of(trains, onTap, chipKey),
-        ],
+            ...Lanes.of(trains, onTap, chipKey),
+          ],
+        ),
       ),
     );
   }
 }
 
 const railWidth = 28.0;
+
+/// Height of every station and gap row on the line view: one train chip fits.
+/// All rows keep it whether or not a train is in them, so the line does not
+/// jump as trains move. A row grows only for two trains of one direction.
+const lineRowHeight = 60.0;
 const stationNameWidth = 92.0;
 
 /// The direction lanes from left to right: eastbound first, then westbound.
@@ -1548,17 +1560,20 @@ class GapRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            width: railWidth,
-            child: Center(child: Container(width: 4, color: metroOrange)),
-          ),
-          const SizedBox(width: stationNameWidth),
-          ...Lanes.of(trains, onTap, chipKey),
-        ],
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: lineRowHeight),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: railWidth,
+              child: Center(child: Container(width: 4, color: metroOrange)),
+            ),
+            const SizedBox(width: stationNameWidth),
+            ...Lanes.of(trains, onTap, chipKey),
+          ],
+        ),
       ),
     );
   }

@@ -7,13 +7,9 @@ release. If this file is not changed for a release, the notes list the commit
 subjects instead.
 
 ## Suomeksi
-- Kun kaikilla junilla on sama väri, voit nyt valita värin itse: Asetukset → Kaikki junat tai napauta mallien selitettä Linja-näkymässä.
-- Uusi asetus Linja-näkymä → Näytä suunnat ja mallien selite: piilota Itään/Länteen-otsikot ja selite, kun näkymä on jo tuttu, niin linjalle jää enemmän tilaa.
-- Värivalikoimassa on nyt myös liuskeenharmaa.
-- Julkaisutiedoissa kerrotaan nyt muutokset suomeksi ja englanniksi.
+- Juna näkyy asemalla vasta, kun se on pysähtynyt sinne, ja siirtyy asemien väliin heti lähdettyään. Aiemmin juna näkyi asemalla noin 10 sekuntia liian aikaisin ja liian pitkään.
+- Linja-näkymä ei enää hypi junien liikkuessa: jokaisella asemalla ja asemaväleillä on nyt oma kiinteä paikkansa.
 
 ## In English
-- When all trains share one colour, you can now pick that colour: Asetukset → Kaikki junat, or tap the model key in the Linja view.
-- New setting Linja-näkymä → Näytä suunnat ja mallien selite: hide the Itään/Länteen headers and the key once you know the view, for more room on the line.
-- The colour choices now include slate grey.
-- Release notes now list the changes, in Finnish and English.
+- A train now shows at a station only once it has stopped there, and moves between the stations as soon as it leaves. Before, it showed at the station about 10 seconds too early and too long.
+- The Linja view no longer jumps as trains move: every station and every gap between stations now has its own fixed place.

@@ -2,10 +2,20 @@ import 'dart:math' as math;
 
 import 'stations.g.dart';
 
-/// A train within this distance of a station's centre counts as being at it.
-/// Measured on live data (2026-12-20): stopped trains were within 130 m of
-/// the station centre in 90% of messages, 223 m at worst.
+/// A train within this distance of a station's centre counts as being at it
+/// when it is standing there. Measured on live data (2026-12-20 and
+/// 2026-12-28): stopped trains were within 130 m of the station centre in 90%
+/// of messages, 223 m at worst.
 const atStationMeters = 250.0;
+
+/// A train this close to a station's centre counts as at it even while
+/// moving: it is pulling in to the platform or has only just left.
+const platformMeters = 80.0;
+
+/// The feed freezes a train's reported position for the whole of a station
+/// stop, while a running train's position changes every 2–7 s (live sample of
+/// 2026-12-28). A position held this long means the train is standing.
+const standingSeconds = 8;
 
 /// Where a train is along its line, worked out from its coordinates only
 /// (the feed's next-stop field is not used).
@@ -53,7 +63,19 @@ List<String> routeStations(String route) => route == 'M2'
     : [...trunkStations, ...vuosaariBranch];
 
 /// Locate a train on its route. Returns null if the route or coordinates are unknown.
-TrackPosition? locate({required String route, required double? lat, required double? lon, required bool eastbound}) {
+///
+/// [heldSecs] is how long the reported position has not changed. With it, a
+/// train is at a station only while it stands there (or is right at the
+/// platform), so an arriving train shows between the stations until it stops
+/// and a leaving one as soon as it moves off. Without it (an older backend), any
+/// train within [atStationMeters] counts as at the station.
+TrackPosition? locate({
+  required String route,
+  required double? lat,
+  required double? lon,
+  required bool eastbound,
+  int? heldSecs,
+}) {
   if (lat == null || lon == null) return null;
   final stations = routeStations(route);
 
@@ -90,8 +112,10 @@ TrackPosition? locate({required String route, required double? lat, required dou
   final a = stations[bestI], b = stations[bestI + 1];
   final segLen = _dist(xy(a), xy(b));
   final toA = bestT * segLen, toB = (1 - bestT) * segLen;
-  if (bestT <= 0 || toA <= atStationMeters) return at(bestI);
-  if (bestT >= 1 || toB <= atStationMeters) return at(bestI + 1);
+  final standing = heldSecs == null || heldSecs >= standingSeconds;
+  final near = standing ? atStationMeters : platformMeters;
+  if (bestT <= 0 || toA <= near) return at(bestI);
+  if (bestT >= 1 || toB <= near) return at(bestI + 1);
   return eastbound ? TrackPosition.between(a, b, remaining: 1 - bestT) : TrackPosition.between(b, a, remaining: bestT);
 }
 
