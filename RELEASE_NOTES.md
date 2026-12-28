@@ -7,7 +7,9 @@ release. If this file is not changed for a release, the notes list the commit
 subjects instead.
 
 ## Suomeksi
-- Linja-näkymän päätösasemilla näkyy seuraava lähtevä juna aikataulun mukaan: "?"-merkki, linja, aika lähtöön ja määränpää. Junan numero ja malli selviävät, kun juna lähtee.
+- Linja-näkymän "?"-lähtö poistuu päätösasemalta heti, kun juna on lähtenyt, ja seuraava lähtö tulee tilalle. Aiemmin se saattoi jäädä näkyviin junan jo lähdettyä.
+- "?"-lähdöt näkyvät vain linjojen päissä: Kivenlahdessa, Vuosaaressa ja Mellunmäessä.
 
 ## In English
-- The Linja view now shows the next departure at each end of the line, from the timetable: a "?" mark, the line, the time to departure and the destination. The train's number and model show once it leaves.
+- In the Linja view, the "?" departure now goes away as soon as the train has left the end of the line, and the next departure takes its place. Before, it could stay on screen after the train had gone.
+- "?" departures are shown only at the ends of the lines: Kivenlahti, Vuosaari and Mellunmäki.

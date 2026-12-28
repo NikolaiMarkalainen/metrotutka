@@ -526,6 +526,85 @@ void main() {
       expect(nextDepartures([], null, now: now), isEmpty);
     });
 
+    test('only at the line ends', () {
+      final mid = DayTimetable('today', [
+        ScheduledTrip(
+          route: 'M2',
+          direction: '1',
+          headsign: 'Mellunmäki',
+          start: '16:56',
+          departs: now.add(const Duration(minutes: 1)),
+          stops: const [('Tapiola', 0), ('Mellunmäki', 2000)],
+        ),
+      ]);
+      expect(nextDepartures([], mid, now: now), isEmpty);
+    });
+
+    test('a train leaving the line end on its old trip takes the "?" departure', () {
+      final v = stationCoords['Vuosaari']!, r = stationCoords['Rastila']!;
+      Train unit(String dir, String headsign, String start, (double, double) at, int held) => Train(
+        units: [151],
+        model: 'M100',
+        route: 'M1',
+        direction: dir,
+        headsign: headsign,
+        start: start,
+        lat: at.$1,
+        lon: at.$2,
+        heldSecs: held,
+      );
+      final between = ((v.$1 + r.$1) / 2, (v.$2 + r.$2) / 2);
+      final watch = DepartureWatch();
+      final t1 = DateTime.utc(2026, 12, 28, 14, 54, 20);
+      // Standing at Vuosaari on the trip it arrived with.
+      watch.update([unit('1', 'Vuosaari', '16:10', v, 40)], timetable, t1);
+      expect(watch.taken, isEmpty);
+      // Pulls out, still on the old trip: it took the 16:54.
+      final t2 = t1.add(const Duration(seconds: 40));
+      watch.update([unit('1', 'Vuosaari', '16:10', between, 0)], timetable, t2);
+      expect(watch.taken, {'M1|2|16:54'});
+      expect(nextDepartures([], timetable, now: t2, taken: watch.taken)['Vuosaari']!.single.start, '16:58');
+
+      // Leaving on the new trip already: the next departure stays.
+      final w2 = DepartureWatch();
+      w2.update([unit('2', 'Kivenlahti', '16:54', v, 40)], timetable, t1);
+      w2.update([unit('2', 'Kivenlahti', '16:54', between, 0)], timetable, t2);
+      expect(w2.taken, isEmpty);
+      // An arriving train that was never at the line end takes nothing.
+      final w3 = DepartureWatch();
+      w3.update([unit('1', 'Vuosaari', '16:10', between, 0)], timetable, t2);
+      expect(w3.taken, isEmpty);
+
+      // Stopped short of the platform, then pulling in: it has not left.
+      (double, double) off(double share) => (v.$1 + (r.$1 - v.$1) * share, v.$2 + (r.$2 - v.$2) * share);
+      final gap = metersBetween(v.$1, v.$2, r.$1, r.$2);
+      final w4 = DepartureWatch();
+      w4.update([unit('1', 'Vuosaari', '16:10', off(200 / gap), 10)], timetable, t1);
+      w4.update([unit('1', 'Vuosaari', '16:10', off(120 / gap), 0)], timetable, t2);
+      expect(w4.taken, isEmpty);
+      // A lost position is not a departure either, but the real one still counts.
+      w4.update(
+        [
+          Train(units: [151], model: 'M100', route: 'M1', direction: '1', headsign: 'Vuosaari', start: '16:10'),
+        ],
+        timetable,
+        t2,
+      );
+      expect(w4.taken, isEmpty);
+      w4.update([unit('1', 'Vuosaari', '16:10', between, 0)], timetable, t2);
+      expect(w4.taken, {'M1|2|16:54'});
+
+      // The same trip runs again the next day.
+      w4.update([], DayTimetable('2026-12-29', timetable.trips), t2);
+      expect(w4.taken, isEmpty);
+
+      // After a long break the time it left is unknown.
+      final w5 = DepartureWatch();
+      w5.update([unit('1', 'Vuosaari', '16:10', v, 40)], timetable, t2.subtract(const Duration(minutes: 10)));
+      w5.update([unit('1', 'Vuosaari', '16:10', between, 0)], timetable, t2);
+      expect(w5.taken, isEmpty);
+    });
+
     testWidgets('shows as a "?" chip in the outgoing lane at the line end', (tester) async {
       await tester.pumpWidget(
         MaterialApp(

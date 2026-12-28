@@ -230,11 +230,71 @@ class Arrival {
   String get headsign => train?.headsign ?? scheduled!.headsign;
 }
 
+/// The stations at the ends of the lines, where the next departure is shown.
+/// Trips that start mid-line (Tapiola, depot runs) get no departure chip.
+const lineEnds = {'Kivenlahti', 'Vuosaari', 'Mellunmäki'};
+
+/// Notices trains leaving a line end while still reporting their old trip,
+/// so the departure they took can stop showing as "?" before the feed
+/// catches up. Feed it each snapshot with [update]; pass [taken] to
+/// [nextDepartures].
+class DepartureWatch {
+  /// Train id → the line end it was last seen standing at.
+  final _at = <String, String>{};
+
+  /// Keys of timetable trips that a train is seen to have taken. Keys repeat
+  /// from day to day, so they are dropped when the timetable's day changes.
+  final taken = <String>{};
+
+  String? _day;
+  DateTime? _updated;
+
+  void update(List<Train> trains, DayTimetable? timetable, DateTime now) {
+    if (timetable != null && timetable.day != _day) {
+      _day = timetable.day;
+      taken.clear();
+    }
+    // After a break (app in the background) it is not known when a train left.
+    if (_updated != null && now.difference(_updated!) > const Duration(minutes: 1)) _at.clear();
+    _updated = now;
+    final seen = <String>{};
+    final live = {for (final t in trains) tripKey(t)};
+    for (final t in trains) {
+      seen.add(t.id);
+      final here = t.position?.atStation;
+      if (here != null && lineEnds.contains(here)) {
+        _at[t.id] = here;
+        continue;
+      }
+      final from = _at[t.id];
+      if (from == null || t.lat == null || t.lon == null) continue;
+      // Still near: it may only be pulling in after a stop short of the platform.
+      final (lat, lon) = stationCoords[from]!;
+      if (metersBetween(t.lat!, t.lon!, lat, lon) <= atStationMeters) continue;
+      _at.remove(t.id);
+      if (timetable == null) continue;
+      // It left [from]. If it already reports a trip from there, that trip is
+      // live and needs nothing; otherwise it took the first departure due.
+      final own = timetable.trips.where((s) => s.key == tripKey(t));
+      if (own.isNotEmpty && own.first.stops.isNotEmpty && own.first.stops.first.$1 == from) continue;
+      ScheduledTrip? first;
+      for (final s in timetable.trips) {
+        if (s.stops.isEmpty || s.stops.first.$1 != from || taken.contains(s.key) || live.contains(s.key)) continue;
+        if (s.departs.isBefore(now.subtract(const Duration(minutes: 3)))) continue;
+        if (s.departs.isAfter(now.add(const Duration(minutes: 2)))) continue;
+        if (first == null || s.departs.isBefore(first.departs)) first = s;
+      }
+      if (first != null) taken.add(first.key);
+    }
+    _at.removeWhere((id, _) => !seen.contains(id));
+  }
+}
+
 /// Key of a live train's trip, comparable with [ScheduledTrip.key].
 String tripKey(Train t) => '${t.route}|${t.direction}|${t.start}';
 
-/// The next departure from each station where trips start (the line ends,
-/// and any station a trip begins at), for trips no live train reports yet.
+/// The next departure from each line end ([lineEnds]), for trips no live
+/// train reports yet and not in [taken] (see [DepartureWatch]).
 /// At a line end the arriving train keeps its old trip, or goes quiet, until
 /// it leaves, so the next departure is known only from the timetable until
 /// then (live samples of 2026-12-20). One trip per station, line and
@@ -244,6 +304,7 @@ Map<String, List<ScheduledTrip>> nextDepartures(
   List<Train> trains,
   DayTimetable? timetable, {
   required DateTime now,
+  Set<String> taken = const {},
   Duration ahead = const Duration(minutes: 20),
   Duration grace = const Duration(minutes: 1),
 }) {
@@ -251,7 +312,8 @@ Map<String, List<ScheduledTrip>> nextDepartures(
   final live = {for (final t in trains) tripKey(t)};
   final next = <String, ScheduledTrip>{};
   for (final trip in timetable.trips) {
-    if (trip.stops.isEmpty || live.contains(trip.key)) continue;
+    if (trip.stops.isEmpty || !lineEnds.contains(trip.stops.first.$1)) continue;
+    if (live.contains(trip.key) || taken.contains(trip.key)) continue;
     if (trip.departs.isBefore(now.subtract(grace)) || trip.departs.isAfter(now.add(ahead))) continue;
     final k = '${trip.stops.first.$1}|${trip.route}|${trip.direction}';
     final had = next[k];

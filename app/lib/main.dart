@@ -307,6 +307,10 @@ class _HomePageState extends State<HomePage> {
   DayTimetable? timetable;
   Timer? _timetableTimer;
 
+  /// Trains seen leaving a line end, so their departure's "?" chip goes.
+  /// Kept here so it follows the trains on every tab.
+  final departureWatch = DepartureWatch();
+
   Future<void> _loadTimetable() async {
     final t = await api.timetable();
     if (t != null && mounted) setState(() => timetable = t);
@@ -337,6 +341,7 @@ class _HomePageState extends State<HomePage> {
       stream: stream,
       builder: (context, snap) {
         final data = snap.data;
+        if (data != null) departureWatch.update(data.trains, timetable, DateTime.now());
         return Scaffold(
           appBar: AppBar(
             title: const Text(S.appTitle),
@@ -412,6 +417,7 @@ class _HomePageState extends State<HomePage> {
                               westTo: lineHeader.value ? westTo : null,
                               eastTo: lineHeader.value ? eastTo : null,
                               timetable: timetable,
+                              taken: departureWatch.taken,
                               onDestination: (west, to) => setState(() => west ? westTo = to : eastTo = to),
                             )
                           : TrainList(snapshot: data, api: api, stream: stream, query: search.text.trim()),
@@ -1093,11 +1099,15 @@ class LineView extends StatefulWidget {
     this.eastTo,
     this.onDestination,
     this.timetable,
+    this.taken = const {},
   });
 
   /// Today's timetable: for the station arrivals opened by tapping a station,
   /// and the next departure from each line end.
   final DayTimetable? timetable;
+
+  /// Timetable trips a train has already left on (see [DepartureWatch]).
+  final Set<String> taken;
   final Snapshot snapshot;
   final Api api;
   final Stream<Snapshot> stream;
@@ -1182,7 +1192,12 @@ class _LineViewState extends State<LineView> {
     final byGap = <String, List<Train>>{};
     // The next departure from each line end, from the timetable, until a live
     // train takes that trip. Lane filters apply as to live trains.
-    final departures = nextDepartures(widget.snapshot.trains, widget.timetable, now: DateTime.now());
+    final departures = nextDepartures(
+      widget.snapshot.trains,
+      widget.timetable,
+      now: DateTime.now(),
+      taken: widget.taken,
+    );
     final unknown = <Train>[];
     for (final t in matches) {
       final p = t.position;
