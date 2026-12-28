@@ -1428,7 +1428,7 @@ class StationRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final lanes = Lanes.of(trains, onTap, chipKey: chipKey, departures: departures, compact: compact);
+    final lanes = Lanes.of(trains, onTap, chipKey: chipKey, departures: departures, compact: compact, atStation: true);
     if (compact) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1444,7 +1444,12 @@ class StationRow extends StatelessWidget {
   /// The station's name on the line, in a frame of the line's colour.
   Widget _marker(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    // With a train here the frame is filled and linked to the train's chip.
+    // A "?" departure is not a train yet, so it does neither.
+    final occupied = trains.isNotEmpty;
     final color = isNearest ? scheme.primary : null;
+    final textColor = occupied ? onMetroOrange : color;
+    bool here(bool west) => trains.any((t) => t.westbound == west);
     return InkWell(
       onTap: onStationTap,
       child: Tooltip(
@@ -1460,24 +1465,54 @@ class StationRow extends StatelessWidget {
                 ],
               ),
             ),
+            Positioned.fill(
+              child: Row(
+                children: [
+                  for (final west in laneOrder)
+                    Expanded(
+                      child: !here(west)
+                          ? const SizedBox.shrink()
+                          : compact
+                          // Down to the chip under the name.
+                          ? Align(
+                              alignment: west == laneOrder.first ? Alignment.bottomRight : Alignment.bottomLeft,
+                              child: Container(
+                                width: dockWidth,
+                                height: compactNameHeight / 2,
+                                margin: const EdgeInsets.symmetric(horizontal: compactDockOffset),
+                                color: metroOrange,
+                              ),
+                            )
+                          // Across to the chip beside the name.
+                          : Center(
+                              child: Container(height: dockWidth, color: metroOrange),
+                            ),
+                    ),
+                ],
+              ),
+            ),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
               decoration: BoxDecoration(
-                color: scheme.surface,
+                color: occupied ? metroOrange : scheme.surface,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: color ?? metroOrange, width: 2),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (isNearest) Icon(Icons.person_pin_circle, size: 16, color: color),
+                  if (isNearest) Icon(Icons.person_pin_circle, size: 16, color: textColor),
                   Flexible(
                     child: Text(
                       stationLabel(name),
                       textAlign: TextAlign.center,
                       maxLines: compact ? 1 : 2,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12.5, fontWeight: isNearest ? FontWeight.bold : null, color: color),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: isNearest || occupied ? FontWeight.bold : null,
+                        color: textColor,
+                      ),
                     ),
                   ),
                 ],
@@ -1524,6 +1559,15 @@ class LineRow extends StatelessWidget {
 /// The middle of the line view: the line with the station names on it.
 const lineCentreWidth = 116.0;
 
+/// The link between a station and a train standing at it, and on the branches
+/// how far from the line it runs down.
+const dockWidth = 4.0;
+const compactDockOffset = 17.0;
+const compactDockHeight = 8.0;
+
+/// Text on the line's orange.
+const onMetroOrange = Color(0xFF1C1B1F);
+
 /// The branches after Itäkeskus, from left to right.
 const branchOrder = [mellunmakiBranch, vuosaariBranch];
 
@@ -1548,12 +1592,14 @@ abstract final class Lanes {
     Key? Function(Train)? chipKey,
     List<ScheduledTrip> departures = const [],
     bool compact = false,
+    bool atStation = false,
   }) => [
     for (final west in laneOrder)
       Expanded(
         child: LaneCell(
           west: west,
           compact: compact,
+          docked: atStation && trains.any((t) => t.westbound == west),
           // Trains sit next to the line in the middle.
           alignment: west == laneOrder.first ? Alignment.centerRight : Alignment.centerLeft,
           child: Wrap(
@@ -1577,9 +1623,13 @@ class LaneCell extends StatelessWidget {
     required this.west,
     required this.child,
     this.compact = false,
+    this.docked = false,
     this.alignment = Alignment.centerLeft,
   });
   final bool compact;
+
+  /// A train stands at this row's station: its chip is linked to the station.
+  final bool docked;
   final Alignment alignment;
   final bool west;
   final Widget child;
@@ -1587,11 +1637,33 @@ class LaneCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
+    final left = west == laneOrder.first;
+    final side = compact ? 2.0 : 4.0;
+    // Beside the name the chip touches the link; under it the link runs down to the chip.
+    final padding = !docked
+        ? EdgeInsets.symmetric(horizontal: side, vertical: 4)
+        : compact
+        ? EdgeInsets.fromLTRB(side, compactDockHeight, side, 2)
+        : EdgeInsets.fromLTRB(left ? side : 0, 4, left ? 0 : side, 4);
+    final cell = Container(
       color: west ? scheme.surfaceContainerLow : scheme.surfaceContainerHigh,
-      padding: EdgeInsets.symmetric(horizontal: compact ? 2 : 4, vertical: 4),
-      alignment: alignment,
+      padding: padding,
+      alignment: docked && compact ? (left ? Alignment.topRight : Alignment.topLeft) : alignment,
       child: child,
+    );
+    if (!docked || !compact) return cell;
+    const offset = compactDockOffset - compactRailWidth / 2;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        cell,
+        Positioned(
+          top: 0,
+          left: left ? null : offset,
+          right: left ? offset : null,
+          child: Container(width: dockWidth, height: compactDockHeight, color: metroOrange),
+        ),
+      ],
     );
   }
 }

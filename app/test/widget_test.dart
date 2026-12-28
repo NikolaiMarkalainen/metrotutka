@@ -414,6 +414,49 @@ void main() {
     expect(taps, 1);
   });
 
+  testWidgets('a train at a station is linked to it, a "?" departure or a train in a gap is not', (tester) async {
+    final t = train(route: 'M1', headsign: 'Vuosaari', at: stationCoords['Rastila']!);
+    final trip = ScheduledTrip(
+      route: 'M1',
+      direction: '1',
+      headsign: 'Vuosaari',
+      start: '16:59',
+      departs: DateTime.now().add(const Duration(minutes: 3)),
+      stops: const [('Kivenlahti', 0)],
+    );
+    Future<(bool, double)> look(Widget row, {double width = 400}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [SizedBox(width: width, child: row)],
+            ),
+          ),
+        ),
+      );
+      final docked = tester.widgetList<LaneCell>(find.byType(LaneCell)).any((c) => c.docked);
+      return (docked, tester.getSize(find.byWidget(row)).height);
+    }
+
+    for (final compact in [false, true]) {
+      final width = compact ? 180.0 : 400.0;
+      StationRow row(List<Train> trains, [List<ScheduledTrip> departures = const []]) =>
+          StationRow(name: 'Rastila', trains: trains, departures: departures, onTap: (_) {}, compact: compact);
+      final empty = await look(row(const []), width: width);
+      expect(empty.$1, isFalse);
+      expect((await look(row(const [], [trip]), width: width)).$1, isFalse);
+      // Docked, and the row keeps its height.
+      expect(await look(row([t]), width: width), (true, empty.$2));
+      expect(
+        (await look(
+          GapRow(trains: [t], onTap: (_) {}, compact: compact),
+          width: width,
+        )).$1,
+        isFalse,
+      );
+    }
+  });
+
   testWidgets('the lane header and hint can be hidden in the line view', (tester) async {
     Widget view() => MaterialApp(
       home: Scaffold(

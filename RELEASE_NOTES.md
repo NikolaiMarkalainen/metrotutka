@@ -7,9 +7,7 @@ release. If this file is not changed for a release, the notes list the commit
 subjects instead.
 
 ## Suomeksi
-- Seuraavat junat -palkki on nyt samassa linjassa radan kanssa: itään menevä juna vasemmalla ja länteen menevä oikealla.
-- "Kaikki saapuvat" -teksti on poistettu palkista. Kaikki saapuvat junat avautuvat edelleen palkkia napauttamalla.
+- Linja-näkymästä näkee nyt heti, onko juna asemalla: aseman nimi täyttyy oranssiksi ja lyhyt oranssi viiva yhdistää sen junaan. Asemien välissä olevilla junilla viivaa ei ole.
 
 ## In English
-- The next trains bar now lines up with the line below it: the eastbound train on the left and the westbound train on the right.
-- The "Kaikki saapuvat" label is gone from the bar. Tapping the bar still opens all arriving trains.
+- The Linja view now shows at a glance whether a train is at a station: the station's name fills with orange and a short orange line links it to the train. Trains between stations have no link.
