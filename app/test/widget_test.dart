@@ -810,6 +810,70 @@ void main() {
     expect(arrivalsAt([east, m2], 'Herttoniemi', now: now, eastTo: 'Vuosaari').single.train, same(east));
   });
 
+  testWidgets('arrivals list can be limited to a line, and the lane choice changed in it', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final start = DateTime.now().toUtc().add(const Duration(minutes: 5));
+    Map<String, Object> trip(String route, String to, int pattern) => {
+      'route': route,
+      'direction': '1',
+      'headsign': to,
+      'start': '$route$to',
+      'departs': start.toIso8601String(),
+      'pattern': pattern,
+    };
+    final timetable = DayTimetable.fromJson({
+      'day': 'x',
+      'patterns': [
+        [
+          ['Tapiola', 0],
+          ['Kulosaari', 1200],
+          ['Vuosaari', 2000],
+        ],
+        [
+          ['Tapiola', 0],
+          ['Kulosaari', 1260],
+          ['Mellunmäki', 2000],
+        ],
+      ],
+      'trips': [trip('M1', 'Vuosaari', 0), trip('M2', 'Mellunmäki', 1)],
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ArrivalsSheet(
+            controller: ScrollController(),
+            station: 'Kulosaari',
+            eastTo: 'Vuosaari', // chosen in the line view
+            timetable: timetable,
+            api: Api(),
+            stream: const Stream.empty(),
+            initial: Snapshot(DateTime.now(), const []),
+          ),
+        ),
+      ),
+    );
+    final cards = find.byType(ArrivalCard);
+    Finder line(String r) => find.descendant(of: cards, matching: find.text(r));
+    expect((cards.evaluate().length, line('M1').evaluate().length), (1, 1));
+
+    // The header opens the same choice as in the line view.
+    await tester.tap(find.text(S.eastbound));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, S.filterAll));
+    await tester.pumpAndSettle();
+    expect(cards, findsNWidgets(2));
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'M2'));
+    await tester.pumpAndSettle();
+    expect((cards.evaluate().length, line('M2').evaluate().length), (1, 1));
+    await tester.tap(find.widgetWithText(ChoiceChip, S.filterAll));
+    await tester.pumpAndSettle();
+    expect(cards, findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  });
+
   test('lane destinations: line ends first, then live short turns in that direction', () {
     Train t(String dir, String to) => Train.fromJson({
       'units': [101],

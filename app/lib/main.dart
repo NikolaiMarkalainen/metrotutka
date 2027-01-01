@@ -739,6 +739,12 @@ class ArrivalsSheet extends StatefulWidget {
 class _ArrivalsSheetState extends State<ArrivalsSheet> {
   int westShown = ArrivalsSheet.page, eastShown = ArrivalsSheet.page;
 
+  /// Starts from the lane choices of the line view; changes here stay in this list.
+  late String? westTo = widget.westTo, eastTo = widget.eastTo;
+
+  /// Only trains of this line (M1 or M2), null for both.
+  String? route;
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<Snapshot>(
@@ -750,16 +756,15 @@ class _ArrivalsSheetState extends State<ArrivalsSheet> {
           snap.data!.trains,
           widget.station,
           now: now,
-          westTo: widget.westTo,
-          eastTo: widget.eastTo,
+          westTo: westTo,
+          eastTo: eastTo,
           timetable: widget.timetable,
         );
         final text = Theme.of(context).textTheme;
 
         Widget column(bool west) {
-          final list = all.where((a) => a.westbound == west).toList();
+          final list = all.where((a) => a.westbound == west && (route == null || a.route == route)).toList();
           final shown = west ? westShown : eastShown;
-          final to = west ? widget.westTo : widget.eastTo;
           return Expanded(
             child: LaneCell(
               west: west,
@@ -768,23 +773,11 @@ class _ArrivalsSheetState extends State<ArrivalsSheet> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
-                    child: Row(
-                      children: [
-                        DirectionIcon(west: west, size: 20),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(west ? S.westbound : S.eastbound, style: text.labelLarge),
-                              Text(
-                                to != null ? S.onlyTo(to) : (west ? S.westboundEnds : S.eastboundEnds),
-                                style: text.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                    child: DestinationMenu(
+                      west: west,
+                      to: west ? westTo : eastTo,
+                      options: destinationsFor(snap.data!.trains, west: west),
+                      onChanged: (to) => setState(() => west ? westTo = to : eastTo = to),
                     ),
                   ),
                   if (list.isEmpty)
@@ -835,6 +828,20 @@ class _ArrivalsSheetState extends State<ArrivalsSheet> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               child: Text(S.arrivalsHint, style: text.bodySmall),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Wrap(
+                spacing: 8,
+                children: [
+                  for (final r in [null, ...S.lines])
+                    ChoiceChip(
+                      label: Text(r ?? S.filterAll),
+                      selected: route == r,
+                      onSelected: (_) => setState(() => route = r),
+                    ),
+                ],
+              ),
             ),
             IntrinsicHeight(
               child: Row(
@@ -1679,6 +1686,59 @@ List<String> destinationsFor(List<Train> trains, {required bool west}) {
   return [...ends, ...others];
 }
 
+/// Direction title ("Itään" / "Länteen") that opens a choice of destination:
+/// over the lanes of the line view and the columns of the arrivals list.
+class DestinationMenu extends StatelessWidget {
+  const DestinationMenu({super.key, required this.west, this.to, this.options = const [], this.onChanged});
+  final bool west;
+
+  /// The chosen destination, null for all.
+  final String? to;
+  final List<String> options;
+  final ValueChanged<String?>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final to = this.to;
+    return PopupMenuButton<String>(
+      tooltip: S.chooseDestination,
+      enabled: onChanged != null,
+      onSelected: (v) => onChanged?.call(v.isEmpty ? null : v),
+      itemBuilder: (context) => [
+        CheckedPopupMenuItem(value: '', checked: to == null, child: const Text(S.filterAll)),
+        for (final o in options) CheckedPopupMenuItem(value: o, checked: to == o, child: Text(o)),
+      ],
+      child: Row(
+        children: [
+          DirectionIcon(west: west, size: 20),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(west ? S.westbound : S.eastbound, style: text.labelLarge),
+                    Icon(Icons.arrow_drop_down, size: 20, color: to == null ? scheme.onSurfaceVariant : scheme.primary),
+                  ],
+                ),
+                to == null
+                    ? Text(west ? S.westboundEnds : S.eastboundEnds, style: text.bodySmall)
+                    : Text(
+                        S.onlyTo(to),
+                        style: text.bodySmall?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700),
+                      ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Pinned header over the two lanes. Tapping a lane's header picks which
 /// destination that lane shows.
 class LaneHeader extends StatelessWidget {
@@ -1696,55 +1756,17 @@ class LaneHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
-    Widget head(bool west) {
-      final to = west ? westTo : eastTo;
-      final options = west ? westOptions : eastOptions;
-      return Expanded(
-        child: LaneCell(
+    Widget head(bool west) => Expanded(
+      child: LaneCell(
+        west: west,
+        child: DestinationMenu(
           west: west,
-          child: PopupMenuButton<String>(
-            tooltip: S.chooseDestination,
-            enabled: onChanged != null,
-            onSelected: (v) => onChanged?.call(west, v.isEmpty ? null : v),
-            itemBuilder: (context) => [
-              CheckedPopupMenuItem(value: '', checked: to == null, child: const Text(S.filterAll)),
-              for (final o in options) CheckedPopupMenuItem(value: o, checked: to == o, child: Text(o)),
-            ],
-            child: Row(
-              children: [
-                DirectionIcon(west: west, size: 20),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(west ? S.westbound : S.eastbound, style: text.labelLarge),
-                          Icon(
-                            Icons.arrow_drop_down,
-                            size: 20,
-                            color: to == null ? scheme.onSurfaceVariant : scheme.primary,
-                          ),
-                        ],
-                      ),
-                      to == null
-                          ? Text(west ? S.westboundEnds : S.eastboundEnds, style: text.bodySmall)
-                          : Text(
-                              S.onlyTo(to),
-                              style: text.bodySmall?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700),
-                            ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+          to: west ? westTo : eastTo,
+          options: west ? westOptions : eastOptions,
+          onChanged: onChanged == null ? null : (to) => onChanged!(west, to),
         ),
-      );
-    }
+      ),
+    );
 
     return IntrinsicHeight(
       child: Row(

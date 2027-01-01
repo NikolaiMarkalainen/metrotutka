@@ -24,6 +24,7 @@ abstract final class S {
 
   // Train list
   static const filterAll = 'Kaikki';
+  static const lines = ['M1', 'M2'];
   static const searchShift = 'Hae vuoronumerolla';
   static const clearSearch = 'Tyhjennä haku';
   static String shiftNotFound(String q) => 'Vuoronumeroa $q ei löytynyt.';

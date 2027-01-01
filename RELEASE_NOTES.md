@@ -7,9 +7,11 @@ release. If this file is not changed for a release, the notes list the commit
 subjects instead.
 
 ## Suomeksi
-- Junat eivät enää hypi edestakaisin nykyisen paikkansa ja aiemman aseman välillä. Korjaus on palvelimella, joten se toimii myös sovelluksen vanhemmissa versioissa.
-- Vuoronumero pysyy liikkuvalla junalla, vaikka junan toisen yksikön sijainti olisi jumissa.
+- Aseman saapuvien junien listan voi nyt rajata linjaan: valitse Kaikki, M1 tai M2. Rajaus koskee myös aikataulun mukaisia junia.
+- Listan otsikoista Itään ja Länteen voi valita määränpään samalla tavalla kuin linjanäkymässä.
+- Kaksi eri junaa ei enää näy yhtenä junana, joka hyppii paikasta toiseen. Korjaus on palvelimella, joten se toimii myös sovelluksen vanhemmissa versioissa.
 
 ## In English
-- Trains no longer jump back and forth between where they are and an earlier station. The fix is on the server, so it also works in older versions of the app.
-- The shift number stays with the moving train even if the position of its other unit is stuck.
+- The list of trains arriving at a station can now be limited to one line: choose Kaikki (all), M1 or M2. This covers scheduled trains too.
+- The list's Itään (east) and Länteen (west) headers now let you choose a destination, as in the line view.
+- Two different trains no longer show as one train that jumps from place to place. The fix is on the server, so it also works in older versions of the app.
