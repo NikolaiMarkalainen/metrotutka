@@ -54,9 +54,19 @@ const TRIP_LATE_S: i64 = 30 * 60;
 /// trip (seen 2026-12-21: unit 215 on the 15:45 trip, its pair 221 on the 10:15
 /// one), which would otherwise split the pair into two trains with the same shift.
 const COUPLED_WITHIN_M: f64 = 500.0;
+/// The two units of a train report positions up to about 200 m apart. Further
+/// apart than this, one of them is stuck and the one that moves is right.
+const UNITS_APART_M: f64 = 300.0;
+/// Older messages than the last one are dropped, unless the last one came this
+/// long ago (so a unit whose clock ran ahead is not stuck for good).
+const LATE_WITHIN: Duration = Duration::from_secs(60);
+/// Two trains that both reported a shift within this time both claim it now.
+const SHIFT_CLAIM_WITHIN: Duration = Duration::from_secs(60);
 
 struct VehicleState {
     update: Update,
+    /// The time in the message (`tst`).
+    sent: Option<DateTime<Utc>>,
     /// Last shift number (HFP `line`) seen for this unit; most messages omit it.
     shift: Option<u32>,
     /// When a message last carried the shift for this unit.
@@ -70,6 +80,12 @@ struct VehicleState {
     held_since: Instant,
 }
 
+impl VehicleState {
+    fn at(&self) -> Option<(f64, f64)> {
+        self.update.lat.zip(self.update.lon)
+    }
+}
+
 /// Units shown as one train, with the unit whose trip the train is shown on.
 struct Group<'a> {
     members: Vec<&'a VehicleState>,
@@ -77,13 +93,25 @@ struct Group<'a> {
 }
 
 impl Group<'_> {
-    fn newest(&self) -> &VehicleState {
-        self.members.iter().max_by_key(|s| s.seen).unwrap()
+    /// The unit whose position is the train's: always the same one, so the train
+    /// does not jump between its units, unless that one is stuck far from the
+    /// unit that moved last.
+    fn located_by(&self) -> &VehicleState {
+        let first = self.members.iter().min_by_key(|s| (s.at().is_none(), s.update.veh)).unwrap();
+        let mover = self.members.iter().filter(|s| s.at().is_some()).max_by_key(|s| s.still_since);
+        match (first.at(), mover.and_then(|m| m.at().zip(Some(m)))) {
+            (Some(a), Some((b, mover))) if meters(a.0, a.1, b.0, b.1) > UNITS_APART_M => mover,
+            _ => first,
+        }
     }
 
     fn position(&self) -> Option<(f64, f64)> {
-        let u = &self.newest().update;
-        u.lat.zip(u.lon)
+        self.located_by().at()
+    }
+
+    /// When any unit of the train last moved.
+    fn moved(&self) -> Instant {
+        self.members.iter().map(|s| s.still_since).max().unwrap()
     }
 
     /// The shift most recently reported by any unit of the train, with when.
@@ -239,7 +267,19 @@ impl AppState {
             *self.last_shift_seen.write().await = Some(now);
         }
         self.track_delay(&u).await;
+        let sent = u.tst.as_deref().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&Utc));
         let mut v = self.vehicles.write().await;
+        // The feed has two sources per unit, and one of them can be many seconds
+        // late: only the shift is worth taking from a message older than the last.
+        if let Some(s) = v.get_mut(&u.veh) {
+            let late = matches!((sent, s.sent), (Some(new), Some(last)) if new < last);
+            if late && now.duration_since(s.seen) < LATE_WITHIN {
+                if u.shift.is_some() {
+                    (s.shift, s.shift_seen) = (u.shift, Some(now));
+                }
+                return;
+            }
+        }
         let prev = v.get(&u.veh);
         let shift = u.shift.or_else(|| prev.and_then(|s| s.shift));
         let shift_seen = if u.shift.is_some() { Some(now) } else { prev.and_then(|s| s.shift_seen) };
@@ -259,7 +299,7 @@ impl AppState {
             Some(s) if !moved => s.held_since,
             _ => now,
         };
-        v.insert(u.veh, VehicleState { update: u, shift, shift_seen, seen: now, still_at, still_since, held_since });
+        v.insert(u.veh, VehicleState { update: u, sent, shift, shift_seen, seen: now, still_at, still_since, held_since });
     }
 
     /// How many seconds `now` lies outside the time the trip runs by the
@@ -342,14 +382,18 @@ impl AppState {
             !standing || in_service
         });
 
-        // A shift belongs to one train: if two separate trains claim it, the one
-        // that reported it last keeps it (the other unit has moved on to other work).
-        let mut owner: HashMap<u32, (usize, Instant)> = HashMap::new();
+        // A shift belongs to one train. If two separate trains claim it at the same
+        // time, it is the one that moved last (the other is a stuck unit); otherwise
+        // the one that reported it last (the other has moved on to other work).
+        let mut owner: HashMap<u32, (usize, Instant, Instant)> = HashMap::new();
         for (i, g) in groups.iter().enumerate() {
             if let Some((shift, at)) = g.shift() {
-                let e = owner.entry(shift).or_insert((i, at));
-                if at > e.1 {
-                    *e = (i, at);
+                let claim = (i, at, g.moved());
+                let e = owner.entry(shift).or_insert(claim);
+                let apart = at.max(e.1).duration_since(at.min(e.1));
+                let wins = if apart < SHIFT_CLAIM_WITHIN { claim.2 > e.2 } else { at > e.1 };
+                if wins {
+                    *e = claim;
                 }
             }
         }
@@ -361,9 +405,9 @@ impl AppState {
                 g.members.sort_by_key(|s| s.update.veh);
                 let units: Vec<u32> = g.members.iter().map(|s| s.update.veh).collect();
                 let shift = g.shift().map(|(n, _)| n).filter(|n| owner.get(n).is_some_and(|o| o.0 == i));
-                let newest_unit = g.newest();
-                let held_secs = now.duration_since(newest_unit.held_since).as_secs();
-                let newest = &newest_unit.update;
+                let located_by = g.located_by();
+                let held_secs = now.duration_since(located_by.held_since).as_secs();
+                let located = &located_by.update;
                 let lead = &g.lead.update;
                 let key = trip_key(lead);
                 Train {
@@ -378,11 +422,11 @@ impl AppState {
                     direction: lead.dir.clone(),
                     headsign: lead.headsign.clone(),
                     start: lead.start.clone(),
-                    lat: newest.lat,
-                    lon: newest.lon,
-                    speed: newest.speed,
-                    heading: newest.heading,
-                    last_seen: newest.tst.clone(),
+                    lat: located.lat,
+                    lon: located.lon,
+                    speed: located.speed,
+                    heading: located.heading,
+                    last_seen: located.tst.clone(),
                     held_secs,
                 }
             })
@@ -535,5 +579,92 @@ mod tests {
         // Leaves: counting starts again.
         state.apply_at(unit(302, "10:22", Some(8), 60.2108, 25.0810), at(31)).await;
         assert_eq!(state.snapshot_at(at(31), morning()).await.trains[0].held_secs, 0);
+    }
+
+    fn at(veh: u32, start: &str, shift: Option<u32>, lat: f64, lon: f64, second: u64) -> Update {
+        let tst = Some(format!("2026-12-21T08:{:02}:{:02}Z", 20 + second / 60, second % 60));
+        Update { tst, ..unit(veh, start, shift, lat, lon) }
+    }
+
+    /// Replays the live sample with a snapshot every 2 s, as the app gets them:
+    /// no train jumps back to where it was and forward again.
+    #[tokio::test]
+    async fn sample_trains_do_not_jump_back_and_forth() {
+        let sample = include_str!("../../data/samples/hfp_metro_2026-12-20_1652-1700.txt");
+        let state = AppState::new(Schedule::load().unwrap());
+        let t0 = Instant::now();
+        let (mut first, mut clock, mut next) = (None, 0.0_f64, 2.0);
+        let mut seen: HashMap<Vec<u32>, Vec<(f64, f64)>> = HashMap::new();
+        for line in sample.lines() {
+            let Some((topic, payload)) = line.split_once(" | ") else { continue };
+            let Some(u) = crate::hfp::parse(topic, payload.as_bytes()) else { continue };
+            let t = DateTime::parse_from_rfc3339(u.tst.as_deref().unwrap()).unwrap().with_timezone(&Utc);
+            let from = *first.get_or_insert(t);
+            clock = clock.max((t - from).num_milliseconds() as f64 / 1000.0);
+            let now = t0 + Duration::from_secs_f64(clock);
+            state.apply_at(u, now).await;
+            if clock >= next {
+                next = clock + 2.0;
+                for t in state.snapshot_at(now, from + chrono::Duration::seconds(clock as i64)).await.trains {
+                    seen.entry(t.units).or_default().push((t.lat.unwrap(), t.lon.unwrap()));
+                }
+            }
+        }
+        let gap = |a: (f64, f64), b: (f64, f64)| meters(a.0, a.1, b.0, b.1);
+        let mut jumps = vec![];
+        for (units, p) in &seen {
+            for w in p.windows(3) {
+                // Away from where it was, and back again in the next snapshot.
+                let (out, back) = (gap(w[0], w[1]), gap(w[0], w[2]));
+                if out > 40.0 && back < out / 2.0 {
+                    jumps.push((units.clone(), out as i64));
+                }
+            }
+        }
+        assert!(seen.len() >= 18, "only {} trains", seen.len());
+        assert!(jumps.is_empty(), "{} jumps: {jumps:?}", jumps.len());
+    }
+
+    /// A message that arrives late must not take the train back to where it was.
+    #[tokio::test]
+    async fn a_late_message_does_not_move_the_train_back() {
+        let state = AppState::new(Schedule::load().unwrap());
+        let t0 = Instant::now();
+        let s = Duration::from_secs;
+        state.apply_at(at(302, "10:15", None, 60.2100, 25.0800, 30), t0).await;
+        state.apply_at(at(302, "10:15", Some(8), 60.1950, 25.0300, 7), t0 + s(1)).await;
+        let t = &state.snapshot_at(t0 + s(1), morning()).await.trains[0];
+        assert_eq!((t.lat, t.shift), (Some(60.2100), Some(8)));
+        // A unit whose clock was ahead for a while is not stuck for good.
+        state.apply_at(at(302, "10:15", None, 60.2200, 25.0810, 8), t0 + s(90)).await;
+        assert_eq!(state.snapshot_at(t0 + s(90), morning()).await.trains[0].lat, Some(60.2200));
+    }
+
+    /// One unit of a pair stuck at Herttoniemi, on the same trip as its pair or
+    /// on another one: the train and its shift follow the unit that moves.
+    #[tokio::test]
+    async fn a_unit_stuck_at_a_station_does_not_pull_the_train_back() {
+        for (stuck_trip, stuck) in [("10:15", 215), ("10:15", 231), ("05:15", 215), ("05:15", 231)] {
+            let state = AppState::new(Schedule::load().unwrap());
+            let t0 = Instant::now();
+            for i in 0..120u64 {
+                let now = t0 + Duration::from_secs(i);
+                // Towards the west at about 15 m/s.
+                let lon = 25.0300 - i as f64 * 0.00027;
+                // The units take turns to report last.
+                let moving = at(221, "10:15", Some(8), 60.1950, lon, i);
+                let frozen = at(stuck, stuck_trip, Some(8), 60.1950, 25.0300, i);
+                let order = if i % 2 == 0 { [moving, frozen] } else { [frozen, moving] };
+                for (k, u) in order.into_iter().enumerate() {
+                    state.apply_at(u, now + Duration::from_millis(k as u64)).await;
+                }
+                if i > 60 {
+                    let snap = state.snapshot_at(now + Duration::from_millis(5), morning()).await;
+                    let t = snap.trains.iter().find(|t| t.shift == Some(8)).unwrap();
+                    assert!(t.units.contains(&221), "{stuck} {stuck_trip} at {i}: {:?}", t.units);
+                    assert_eq!(t.lon, Some(lon), "{stuck} {stuck_trip} at {i}");
+                }
+            }
+        }
     }
 }

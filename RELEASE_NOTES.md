@@ -7,7 +7,9 @@ release. If this file is not changed for a release, the notes list the commit
 subjects instead.
 
 ## Suomeksi
-- Linja-näkymästä näkee nyt heti, onko juna asemalla: aseman nimi täyttyy oranssiksi ja lyhyt oranssi viiva yhdistää sen junaan. Asemien välissä olevilla junilla viivaa ei ole.
+- Junat eivät enää hypi edestakaisin nykyisen paikkansa ja aiemman aseman välillä. Korjaus on palvelimella, joten se toimii myös sovelluksen vanhemmissa versioissa.
+- Vuoronumero pysyy liikkuvalla junalla, vaikka junan toisen yksikön sijainti olisi jumissa.
 
 ## In English
-- The Linja view now shows at a glance whether a train is at a station: the station's name fills with orange and a short orange line links it to the train. Trains between stations have no link.
+- Trains no longer jump back and forth between where they are and an earlier station. The fix is on the server, so it also works in older versions of the app.
+- The shift number stays with the moving train even if the position of its other unit is stuck.
