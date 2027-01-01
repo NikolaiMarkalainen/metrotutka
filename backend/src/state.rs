@@ -84,6 +84,27 @@ impl VehicleState {
     fn at(&self) -> Option<(f64, f64)> {
         self.update.lat.zip(self.update.lon)
     }
+
+    /// Only units of the same model run coupled, and only close to each other.
+    fn may_be_coupled_to(&self, o: &VehicleState) -> bool {
+        model_for(self.update.veh) == model_for(o.update.veh)
+            && match (self.at(), o.at()) {
+                (Some(a), Some(b)) => meters(a.0, a.1, b.0, b.1) < COUPLED_WITHIN_M,
+                _ => true,
+            }
+    }
+}
+
+/// The unit whose position is the train's: always the same one, so the train
+/// does not jump between its units, unless that one is stuck far from the
+/// unit that moved last.
+fn located_by<'a>(members: &[&'a VehicleState]) -> &'a VehicleState {
+    let first = *members.iter().min_by_key(|s| (s.at().is_none(), s.update.veh)).unwrap();
+    let mover = *members.iter().max_by_key(|s| (s.at().is_some(), s.still_since)).unwrap();
+    match (first.at(), mover.at()) {
+        (Some(a), Some(b)) if meters(a.0, a.1, b.0, b.1) > UNITS_APART_M => mover,
+        _ => first,
+    }
 }
 
 /// Units shown as one train, with the unit whose trip the train is shown on.
@@ -93,20 +114,8 @@ struct Group<'a> {
 }
 
 impl Group<'_> {
-    /// The unit whose position is the train's: always the same one, so the train
-    /// does not jump between its units, unless that one is stuck far from the
-    /// unit that moved last.
-    fn located_by(&self) -> &VehicleState {
-        let first = self.members.iter().min_by_key(|s| (s.at().is_none(), s.update.veh)).unwrap();
-        let mover = self.members.iter().filter(|s| s.at().is_some()).max_by_key(|s| s.still_since);
-        match (first.at(), mover.and_then(|m| m.at().zip(Some(m)))) {
-            (Some(a), Some((b, mover))) if meters(a.0, a.1, b.0, b.1) > UNITS_APART_M => mover,
-            _ => first,
-        }
-    }
-
     fn position(&self) -> Option<(f64, f64)> {
-        self.located_by().at()
+        located_by(&self.members).at()
     }
 
     /// When any unit of the train last moved.
@@ -125,7 +134,8 @@ pub struct AppState {
     vehicles: Arc<RwLock<HashMap<u32, VehicleState>>>,
     /// Swapped whole when the nightly refresh brings a new timetable.
     schedule: Arc<RwLock<Arc<Schedule>>>,
-    progress: Arc<RwLock<HashMap<TripKey, Progress>>>,
+    /// Per unit, as units of different trains can be on the same trip.
+    progress: Arc<RwLock<HashMap<(TripKey, u32), Progress>>>,
     alerts: Arc<RwLock<Vec<Alert>>>,
     app_release: Arc<RwLock<Option<AppRelease>>>,
     /// When a message last carried the shift number, to detect feed changes.
@@ -222,7 +232,7 @@ impl AppState {
         let schedule = self.schedule.read().await.clone();
         let Some(trip) = schedule.trip(&u.route_id, &u.dir, &u.start, &u.oday) else { return };
         let mut progress = self.progress.write().await;
-        let p = progress.entry(trip_key(u)).or_default();
+        let p = progress.entry((trip_key(u), u.veh)).or_default();
         let Some((i, dist)) = schedule.stop_at(&trip, lat, lon) else {
             p.settle(); // between stations
             return;
@@ -325,7 +335,7 @@ impl AppState {
         let mut vehicles = self.vehicles.write().await;
         vehicles.retain(|_, s| now.duration_since(s.seen) < STALE_AFTER);
         let mut progress = self.progress.write().await;
-        progress.retain(|k, _| vehicles.values().any(|s| &trip_key(&s.update) == k));
+        progress.retain(|(trip, veh), _| vehicles.get(veh).is_some_and(|s| &trip_key(&s.update) == trip));
         let schedule = self.schedule.read().await.clone();
 
         // Coupled units share route, direction, trip start and operating day.
@@ -334,18 +344,27 @@ impl AppState {
             let u = &s.update;
             by_trip.entry((u.route.clone(), u.dir.clone(), u.start.clone(), u.oday.clone())).or_default().push(s);
         }
-        let mut groups: Vec<Group> = by_trip
-            .into_values()
-            .map(|members| {
-                let lead = *members.iter().max_by_key(|s| s.seen).unwrap();
+        // The feed also puts separate trains on the same trip, so the trip alone is not enough.
+        let mut groups: Vec<Group> = vec![];
+        for mut units in by_trip.into_values() {
+            units.sort_by_key(|s| s.update.veh);
+            let mut trains: Vec<Vec<&VehicleState>> = vec![];
+            for s in units {
+                match trains.iter_mut().find(|t| t.iter().any(|o| o.may_be_coupled_to(s))) {
+                    Some(t) => t.push(s),
+                    None => trains.push(vec![s]),
+                }
+            }
+            groups.extend(trains.into_iter().map(|members| {
+                let lead = located_by(&members);
                 Group { members, lead }
-            })
-            .collect();
+            }));
+        }
 
         // How plausible a group's trip is now: running by the timetable first, then the smallest delay.
         let plausibility = |g: &Group| {
             let key = trip_key(&g.lead.update);
-            let delay = Self::current_delay(&schedule, &key, progress.get(&key), utc_now);
+            let delay = Self::current_delay(&schedule, &key, progress.get(&(key.clone(), g.lead.update.veh)), utc_now);
             (Self::off_schedule(&schedule, &key, utc_now), delay.map_or(i64::MAX, i64::abs))
         };
 
@@ -405,13 +424,13 @@ impl AppState {
                 g.members.sort_by_key(|s| s.update.veh);
                 let units: Vec<u32> = g.members.iter().map(|s| s.update.veh).collect();
                 let shift = g.shift().map(|(n, _)| n).filter(|n| owner.get(n).is_some_and(|o| o.0 == i));
-                let located_by = g.located_by();
-                let held_secs = now.duration_since(located_by.held_since).as_secs();
-                let located = &located_by.update;
+                let at = located_by(&g.members);
+                let held_secs = now.duration_since(at.held_since).as_secs();
+                let located = &at.update;
                 let lead = &g.lead.update;
                 let key = trip_key(lead);
                 Train {
-                    delay: Self::current_delay(&schedule, &key, progress.get(&key), utc_now),
+                    delay: Self::current_delay(&schedule, &key, progress.get(&(key.clone(), g.lead.update.veh)), utc_now),
                     from: schedule
                         .trip(&key.0, &key.1, &key.2, &key.3)
                         .and_then(|t| t.stops.first().map(|(station, _)| station.clone())),
@@ -666,5 +685,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Seen live on 2027-01-01: 211+219 stood at the end of the line on the same
+    /// trip as 312, which was running 17 km away with the shift.
+    #[tokio::test]
+    async fn units_far_apart_on_one_trip_are_separate_trains() {
+        let state = AppState::new(Schedule::load().unwrap());
+        let t0 = Instant::now();
+        let mut delay = None;
+        for i in 0..90u64 {
+            let now = t0 + Duration::from_secs(i);
+            // Past Kulosaari, while the others stand at the last station of the trip.
+            let lon = 25.0000 + i as f64 * 0.00027;
+            for (veh, shift, lat, lon) in
+                [(211, None, 60.2389, 25.1102), (312, Some(21), 60.1887, lon), (219, None, 60.2389, 25.1105)]
+            {
+                state.apply_at(at(veh, "10:15", shift, lat, lon, i), now).await;
+            }
+            let snap = state.snapshot_at(now, morning()).await;
+            let trains: Vec<_> = snap.trains.iter().map(|t| (t.units.clone(), t.model, t.shift, t.lon.unwrap())).collect();
+            assert_eq!(trains, vec![(vec![312], "M300", Some(21), lon), (vec![211, 219], "M200", None, 25.1102)]);
+            delay = snap.trains[0].delay;
+        }
+        // The delay is measured from the train's own position.
+        assert!(delay.is_some());
     }
 }

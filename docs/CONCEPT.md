@@ -76,6 +76,7 @@ These come from a 20-second live sample on Sunday 2026-12-20 at about 16:50 loca
 | Position during a stop | The whole record **freezes for the stop**, typically 10–60 s, while `spd` keeps its last running value (7–15 m/s). The frozen position lies within about 120 m of the station centre (a few up to 220 m). So a position held for 8 s or more near a station means the train is standing there. The backend sends this as `held_secs`; the app shows a train at a station only while it stands there or is within 80 m of the centre (median: 0 s early and 4 s late, against 11 s early and 14 s late for the old 250 m circle, over 177 stops). | Yes, live samples of 2026-12-20 and 2026-12-28 |
 | Two sources per unit, one can be late | Most messages have a whole-second `tst` and no `line`, and repeat the last position. About every 5 s comes one with fractional seconds and `line`. Messages arrive out of `tst` order, mostly by 1–3 s, but unit 159 had some 3–23 s old, up to 680 m behind. The backend takes only the shift from a message older than the unit's last one. | Yes, sample of 2026-12-20 and live 2027-01-01 |
 | Position of a coupled train | The units of a pair report positions 0–50 m apart (up to about 200 m), so following whichever reported last made the train jump back and forth (44 times in the 8-minute sample). The backend always follows the same unit, unless the two are over 300 m apart: then the one that moved last is right and the other is stuck. The same rule decides which of two trains keeps a shift they both report. | Yes, sample of 2026-12-20 |
+| Separate trains on one trip | The feed can put units of different trains on the same trip: on 2027-01-01 units 211+219 stood at the western end with no shift on the 13:12 M1 trip, while 312 was running that trip 17 km away with shift 21. Grouped by trip alone they were one train that jumped between both places. The backend therefore joins units only if they are the same model and within 500 m, and measures the delay per unit. | Yes, live 2027-01-01 |
 | `stop` | Next or current stop ID (GTFS `stop_id`). Sometimes `null`. **Not used:** the app works out each train's station from `lat`/`long` instead. | Yes |
 | `loc` | Always `MAN` in the sample. Positions are not raw GPS. | Yes |
 | `seq` | The docs say it numbers the units within a train. In practice it was **always 1**, so do not use it to pair units. | Yes, it is useless |
@@ -103,7 +104,7 @@ The metro sends **only `vp` (position) events**. It sends no arr, dep or door ev
 
 ### Coupled units
 
-A train made of two units (M100 and M200 pairs) appears as **two vehicles**. They share the same `route`, `dir`, `start` and `line`. Group them by `(route, dir, start)`, or by `line` when it is present.
+A train made of two units (M100 and M200 pairs) appears as **two vehicles**. They share the same `route`, `dir`, `start` and `line`. Group them by `(route, dir, start)`, or by `line` when it is present, and only if they are the same model and close together.
 
 Examples from the sample: `117+119` (line 9), `201+217` (line 16), `127+173` (line 13). Every M300 in the sample appeared as a single `veh`.
 
@@ -174,7 +175,7 @@ What the backend does:
 1. Subscribe to `/hfp/v2/journey/ongoing/vp/metro/#`.
 2. Keep `HashMap<veh, VehicleState>`, where `VehicleState` holds position, route, dir, start, the last known shift number (`line`) and `last_seen`.
 3. Drop vehicles that have not been seen for about 2 minutes.
-4. Group vehicles into trains by `(route, dir, start)`.
+4. Group vehicles into trains by `(route, dir, start)`, model and distance.
 5. Derive the model from `veh`.
 6. Serve the snapshot.
 7. Log a warning if no message has carried `line` for N minutes, which would mean HSL has changed the field.
